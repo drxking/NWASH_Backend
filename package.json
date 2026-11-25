@@ -15,7 +15,8 @@
     "uploads:cleanup": "node scripts/cleanup-uploads.js",
     "test:prepare": "node scripts/prepare-test-db.js",
     "test:unit": "node --test test/contract.test.js test/multipart.test.js test/storage.test.js",
-    "test": "npm run test:prepare && node --test test/*.test.js"
+    "test": "npm run test:prepare && node --test test/*.test.js",
+    "admin:setup": "node scripts/setup-superadmin.js"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

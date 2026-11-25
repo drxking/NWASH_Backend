@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { IssueStorage } from './issue-storage.js';
 import { installIssueRoutes } from './issues.js';
 import { installApiFallback } from './http.js';
+import { installAdminRoutes } from './admin.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -17,6 +18,7 @@ async function main() {
   await prisma.$connect();
   await installAuthRoutes(app, prisma, config);
   installIssueRoutes(app, prisma, config, storage);
+  await installAdminRoutes(app, prisma, config, storage);
   installApiFallback(app);
   const server = app.listen(config.port, config.host, () => {
     console.log(`NWASH API listening on ${config.host}:${config.port}`);

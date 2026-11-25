@@ -17,6 +17,8 @@ export function loadConfig(env = process.env) {
     return value;
   };
   return {
+    superadminEmails: (env.SUPERADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean),
+    adminCookieSecure: env.NODE_ENV === 'production' || env.ADMIN_COOKIE_SECURE === 'true',
     deviceHmacSecret: env.DEVICE_HMAC_SECRET || createHmac('sha256', env.JWT_SECRET).update('nwash/device-recognition/v1').digest('hex'),
     deviceHmacVersion: env.DEVICE_HMAC_VERSION || (env.DEVICE_HMAC_SECRET ? 'v1' : 'jwt-v1'),
     legacyAuthEnabled: env.LEGACY_AUTH_ENABLED !== 'false',
