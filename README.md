@@ -128,3 +128,7 @@ Admin sessions use a separate JWT audience and an HttpOnly, SameSite=Strict cook
 For non-interactive provisioning, `SUPERADMIN_SETUP_EMAIL`, `SUPERADMIN_SETUP_NAME`, and `SUPERADMIN_SETUP_PASSWORD` can be supplied to `npm run admin:setup` through a secret manager or environment. Do not commit credentials. To revoke access, remove the email from `SUPERADMIN_EMAILS` and recreate/restart the API.
 
 The PostgreSQL admin integration tests are included in `npm test`, or run `npm run test:prepare` followed by `node --test test/admin.test.js` for focused validation.
+
+## Account approval
+
+New registrations need admin approval to upload. Existing accounts migrate to approved; disabled accounts stay disabled. Use **Users** in the existing admin dashboard to review accounts. See [approval API and deployment guide](./APPROVAL_API.md) for contracts, curl examples, migration/rollback and audit retention.

@@ -1,3 +1,4 @@
+import { installAdminUserRoutes } from './admin-users.js';
 import express from 'express';
 import argon2 from 'argon2';
 import { fileURLToPath } from 'node:url';
@@ -139,6 +140,7 @@ export async function installAdminRoutes(app, prisma, config, storage) {
     req.authUser = { ...req.authUser, email: user.email };
     next();
   });
+  installAdminUserRoutes(router, prisma, limiter);
   router.get('/api/session', (req, res) => res.json({ user: req.authUser }));
   router.post('/api/logout', async (req, res) => {
     await prisma.authSession.update({

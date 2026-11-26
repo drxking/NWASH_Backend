@@ -111,7 +111,7 @@ test('signup issues a session; normalized login and /me return only public user 
     assert.equal(created.json.expiresIn, 3600);
     assert.equal(typeof created.json.accessToken, 'string');
     assert.deepEqual(Object.keys(created.json).sort(), ['accessToken', 'expiresIn', 'tokenType', 'user']);
-    assert.deepEqual(Object.keys(created.json.user).sort(), ['email', 'fullName', 'id']);
+    assert.deepEqual(Object.keys(created.json.user).sort(), ['approvalStatus', 'email', 'fullName', 'id']);
     assert.equal(created.json.user.email, email);
     assert.equal(created.json.user.fullName, 'एकल');
     assert.match(created.json.user.id, /^[0-9a-f-]{36}$/i);

@@ -47,6 +47,12 @@ const state = {
   detailController: null,
   version: 0,
 };
+let usersController;
+let usersVersion = 0;
+let usersCursor = null;
+let usersNext = null;
+let usersHistory = [];
+let reviewUser;
 let toastTimer;
 let searchTimer;
 let lastFocus;
@@ -63,6 +69,9 @@ function showLogin() {
   state.detailController?.abort();
   state.version++;
   state.records = [];
+  usersController?.abort();
+  usersVersion++;
+  $('#users-list').replaceChildren();
   $('#records-body').replaceChildren();
   $('#detail-content').replaceChildren();
   $$('dialog[open]').forEach((dialog) => dialog.close());
@@ -144,6 +153,11 @@ function resetFilters() {
   loadRecords();
 }
 function selectView(view) {
+  $('#records-view').hidden = false;
+  $('#users-view').hidden = true;
+  $('#users-nav').classList.remove('active');
+  document.title = 'Records · NWASH';
+  $('#view-name').textContent = 'Records';
   Object.assign(state, {
     page: 1,
     media: view === 'located' ? 'all' : view,
@@ -349,6 +363,9 @@ async function openRecord(id) {
   }
 }
 async function enterWorkspace(user) {
+  $('#records-view').hidden = false;
+  $('#users-view').hidden = true;
+  $('#users-nav').classList.remove('active');
   $('#login').hidden = true;
   $('#boot').hidden = true;
   $('#workspace').hidden = false;
@@ -518,7 +535,8 @@ document.addEventListener('keydown', (event) => {
     !document.querySelector('dialog[open]')
   ) {
     event.preventDefault();
-    $('#search').focus();
+    if (!$('#users-view').hidden) $('#users-status').focus();
+    else $('#search').focus();
   }
   if (event.key === 'Escape') closeMenu();
 });
@@ -534,3 +552,83 @@ document.addEventListener('keydown', (event) => {
     }
   }
 })();
+
+async function loadUsers() {
+  usersController?.abort();
+  usersController = new AbortController();
+  const version = ++usersVersion;
+  $('#users-message').textContent = 'Loading users…';
+  $('#users-list').replaceChildren();
+  $('#users-next').disabled = true;
+  $('#users-previous').disabled = true;
+  const params = new URLSearchParams({ limit: '20' });
+  if ($('#users-status').value) params.set('approvalStatus', $('#users-status').value);
+  if (usersCursor) params.set('cursor', usersCursor);
+  try {
+    const data = await api('/users?' + params, { signal: usersController.signal });
+    if (version !== usersVersion) return;
+    usersNext = data.nextCursor;
+    $('#users-message').textContent = data.users.length ? '' : 'No users with this approval status.';
+    $('#users-page-label').textContent = 'Page ' + (usersHistory.length + 1);
+    $('#users-next').disabled = !usersNext;
+    $('#users-previous').disabled = !usersHistory.length;
+    for (const user of data.users) {
+      const card = document.createElement('article');
+      card.className = 'user-row';
+      card.innerHTML = '<div class="user-identity"><strong>' + escape(user.fullName) + '</strong><span>' + escape(user.phoneNumber || user.email || 'No contact details') + '</span><span>' + escape(user.address || 'No address provided') + '</span><small>Joined ' + escape(date(user.createdAt)) + '</small></div>' +
+        '<div class="user-approval"><span class="approval-badge status-' + user.approvalStatus + '">' + escape(user.approvalStatus) + '</span>' + (user.disabledAt ? '<strong class="disabled-label">Account disabled</strong>' : '') + '<small>' + (user.approvalUpdatedAt ? 'Reviewed ' + escape(date(user.approvalUpdatedAt)) : 'No approval review recorded') + '</small><p>' + escape(user.approvalReason || '') + '</p></div>';
+      const button = document.createElement('button');
+      button.className = 'secondary';
+      button.textContent = 'Review user';
+      button.setAttribute('aria-label', 'Review ' + user.fullName);
+      button.addEventListener('click', () => {
+        reviewUser = user;
+        lastFocus = button;
+        $('#approval-profile').textContent = user.fullName + ' • ' + (user.phoneNumber || user.email || user.id) + ' • Currently ' + user.approvalStatus;
+        $('#approval-status').value = user.approvalStatus === 'rejected' ? 'rejected' : 'approved';
+        $('#approval-reason').value = '';
+        $('#approval-error').hidden = true;
+        $('#approval-dialog').showModal();
+      });
+      card.append(button);
+      $('#users-list').append(card);
+    }
+  } catch (error) {
+    if (version === usersVersion && error.name !== 'AbortError') $('#users-message').textContent = error.message;
+  }
+}
+$('#users-nav').addEventListener('click', () => {
+  $('#records-view').hidden = true;
+  $('#users-view').hidden = false;
+  $$('[data-nav]').forEach(button => button.classList.remove('active'));
+  $('#users-nav').classList.add('active');
+  document.title = 'Users · NWASH';
+  $('#view-name').textContent = 'Users';
+  closeMenu();
+  loadUsers();
+});
+$('#users-status').addEventListener('change', () => { usersCursor = null; usersHistory = []; loadUsers(); });
+$('#users-refresh').addEventListener('click', loadUsers);
+$('#users-next').addEventListener('click', () => { if (usersNext) { usersHistory.push(usersCursor); usersCursor = usersNext; loadUsers(); } });
+$('#users-previous').addEventListener('click', () => { if (usersHistory.length) { usersCursor = usersHistory.pop(); loadUsers(); } });
+$('#approval-cancel').addEventListener('click', () => $('#approval-dialog').close());
+$('#approval-dialog').addEventListener('close', () => { if (lastFocus?.isConnected) lastFocus.focus(); });
+$('#approval-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('#approval-save').disabled = true;
+  $('#approval-cancel').disabled = true;
+  $('#approval-error').hidden = true;
+  try {
+    await api('/users/' + encodeURIComponent(reviewUser.id) + '/approval', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ approvalStatus: $('#approval-status').value, reason: $('#approval-reason').value }) });
+    $('#approval-dialog').close();
+    toast('Approval saved for ' + reviewUser.fullName + '.');
+    await loadUsers();
+    $('#users-refresh').focus();
+  } catch (error) {
+    $('#approval-error').textContent = error.message;
+    $('#approval-error').hidden = false;
+  } finally {
+    $('#approval-save').disabled = false;
+    $('#approval-cancel').disabled = false;
+  }
+});

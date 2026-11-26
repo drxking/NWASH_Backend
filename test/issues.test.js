@@ -62,7 +62,11 @@ async function setup(overrides = {}) {
     emails.push(email);
     const result = await fetch(`${live.base}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fullName: 'Issue Tester', email, password }) });
     assert.equal(result.status, 201);
-    return { ...(await result.json()), email };
+    const session = await result.json();
+    assert.equal(session.user.approvalStatus, 'pending');
+    // Existing upload contract tests exercise approved accounts.
+    await prisma.user.update({ where: { id: session.user.id }, data: { approvalStatus: 'approved' } });
+    return { ...session, email };
   };
   return {
     prisma, storage, config, signup, emails,

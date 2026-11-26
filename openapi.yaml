@@ -156,7 +156,8 @@ paths:
       description: Idempotency-Key equals metadata.clientIssueId. Each attachment
         has exactly one binary part named media:<clientAttachmentId>. Multipart part
         and JSON key order do not affect idempotency. Failed requests must retain
-        client files.
+        client files. Requires current durable approved status before multipart parsing
+        and under a user-row lock at final commit. Rejected users retain history access.
       parameters:
       - in: header
         name: Idempotency-Key
@@ -190,6 +191,24 @@ paths:
           $ref: '#/components/responses/ApiError'
         '401':
           $ref: '#/components/responses/ApiError'
+        '403':
+          description: Current account is pending or rejected; no upload state is committed
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, approvalStatus]
+                properties:
+                  code:
+                    const: ACCOUNT_NOT_APPROVED
+                  message:
+                    const: This account is not approved to upload records.
+                  approvalStatus:
+                    enum: [pending, rejected]
         '409':
           $ref: '#/components/responses/ApiError'
         '413':
@@ -467,12 +486,91 @@ paths:
           $ref: '#/components/responses/ApiError'
         '503':
           $ref: '#/components/responses/ApiError'
+  /admin/api/users:
+    servers:
+    - url: /
+    get:
+      summary: List users for review using existing superadmin authorization
+      security:
+      - adminCookie: []
+      parameters:
+      - in: query
+        name: approvalStatus
+        schema:
+          enum: [pending, approved, rejected]
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Public review profiles and nextCursor; see APPROVAL_API.md
+        '400':
+          $ref: '#/components/responses/ApiError'
+        '401':
+          $ref: '#/components/responses/ApiError'
+        '403':
+          description: Authenticated session lacks superadmin role
+        '429':
+          description: Rate limited; Retry-After gives seconds
+  /admin/api/users/{userId}/approval:
+    servers:
+    - url: /
+    patch:
+      summary: Atomically update approval and append audit event
+      security:
+      - adminCookie: []
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approvalStatus]
+              properties:
+                approvalStatus:
+                  enum: [approved, rejected]
+                reason:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Updated user review profile
+        '400':
+          $ref: '#/components/responses/ApiError'
+        '401':
+          $ref: '#/components/responses/ApiError'
+        '403':
+          description: Superadmin role and same-origin JSON required
+        '404':
+          $ref: '#/components/responses/ApiError'
+        '429':
+          description: Rate limited; Retry-After gives seconds
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: nwash_admin
   responses:
     ApiError:
       description: Safe error envelope with a request id
@@ -536,10 +634,14 @@ components:
     User:
       type: object
       required:
+      - approvalStatus
       - id
       - email
       - fullName
       properties:
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected]
         id:
           type: string
           format: uuid
@@ -764,11 +866,15 @@ components:
     PhoneUser:
       type: object
       required:
+      - approvalStatus
       - id
       - fullName
       - phoneNumber
       - address
       properties:
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected]
         id:
           type: string
           format: uuid

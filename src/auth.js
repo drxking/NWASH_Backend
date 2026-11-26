@@ -8,7 +8,7 @@ import { RateLimiter } from './rate-limit.js';
 import { sendError, logServerError } from './http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const userSelect = { id: true, email: true, fullName: true };
+const userSelect = { id: true, email: true, fullName: true, approvalStatus: true };
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -48,7 +48,7 @@ export async function installAuthRoutes(app, prisma, config, limiter = new RateL
       const user = await prisma.user.findUnique({ where: { email }, select: { ...userSelect, passwordHash: true, disabledAt: true } });
       const matches = await argon2.verify(user?.passwordHash ?? dummyHash, body.password);
       if (!user || user.disabledAt || !matches) return sendError(res, 'INVALID_CREDENTIALS');
-      return res.status(200).json(await createSession(prisma, { id: user.id, email: user.email, fullName: user.fullName }, config));
+      return res.status(200).json(await createSession(prisma, user, config));
     } catch {
       logServerError(req, 'INTERNAL_ERROR');
       return sendError(res, 'INTERNAL_ERROR');

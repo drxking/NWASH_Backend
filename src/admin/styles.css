@@ -1905,3 +1905,31 @@ th {
     min-height: 34px;
   }
 }
+
+/* User review extends the field workspace's existing palette and type scale. */
+.user-filters { display: flex; align-items: center; gap: 14px; padding: 0 25px 18px; font-size: 12px; }
+.user-filters select, .approval-dialog select, .approval-dialog textarea { font: inherit; color: #324d63; border: 1px solid #cbdce8; border-radius: 6px; padding: 10px; background: #fff; }
+.user-message { margin: 0; padding: 10px 25px; color: #637a8d; font-size: 13px; }
+.user-message:empty { display: none; }
+.user-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 24px; border-top: 1px solid #e8eef4; padding: 23px 25px; }
+.user-identity, .user-approval { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+.user-identity strong { font-size: 15px; color: #234158; }
+.user-identity span, .user-approval p { font-size: 12px; margin: 0; white-space: pre-wrap; }
+.user-row small { font-size: 11px; color: #637a8d; }
+.approval-badge { border-radius: 4px; padding: 5px 9px; font-size: 12px; text-transform: capitalize; }
+.status-pending { color: #825809; background: #fff2cf; }
+.status-approved { color: #256747; background: #e3f3eb; }
+.status-rejected { color: #a63b43; background: #fce9ec; }
+.disabled-label { color: #a63b43; font-size: 12px; }
+.approval-dialog { width: 460px; max-width: calc(100vw - 32px); max-height: 90dvh; overflow: auto; border: 1px solid #dce8f0; border-radius: 12px; padding: 28px; color: #324d63; }
+.approval-dialog::backdrop { background: #10283e70; }
+.approval-dialog h2 { margin-top: 0; font-size: 24px; }
+.approval-dialog label { display: block; margin: 20px 0 9px; font-size: 13px; }
+.approval-dialog select, .approval-dialog textarea { width: 100%; }
+.approval-dialog textarea { resize: vertical; }
+.approval-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+@media (max-width: 650px) {
+  .user-row { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 22px 16px; }
+  .user-row > button { justify-self: start; }
+  .user-filters { padding: 0 16px 16px; }
+}

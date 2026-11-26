@@ -20,12 +20,12 @@ export function normalizeDevice(value, config) {
   return { platform: value.platform, identifierType: value.identifierType, keyVersion: config.deviceHmacVersion,
     identifierHmac: createHmac('sha256', config.deviceHmacSecret).update(`${value.platform}:${value.identifierType}:${id}`).digest('hex') };
 }
-export const publicUser = u => u.phoneNumber ? { id: u.id, fullName: u.fullName, phoneNumber: u.phoneNumber, address: u.address } : { id: u.id, email: u.email, fullName: u.fullName };
+export const publicUser = u => ({ approvalStatus: u.approvalStatus, ...(u.phoneNumber ? { id: u.id, fullName: u.fullName, phoneNumber: u.phoneNumber, address: u.address } : { id: u.id, email: u.email, fullName: u.fullName }) });
 export async function createSession(db, user, config, deviceId = null) {
   const refreshToken = random();
   const row = await db.authSession.create({ data: { userId: user.id, deviceId, refreshHash: digest(refreshToken), expiresAt: new Date(Date.now() + 30 * 86400000) } });
   const accessToken = await new SignJWT({ sid: row.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setSubject(user.id).setIssuedAt().setIssuer(config.jwtIssuer).setAudience(config.jwtAudience).setExpirationTime('1h').sign(config.jwtSecret);
-  // Legacy clients retain their exact response shape.
+  // Approval comes from storage, never token claims or client input.
   return { accessToken, tokenType: 'Bearer', expiresIn: 3600, user: publicUser(user), ...(deviceId ? { refreshToken } : {}) };
 }
 function text(v, max) { return typeof v === 'string' && v.trim().length > 0 && [...v.trim()].length <= max ? v.trim() : null; }

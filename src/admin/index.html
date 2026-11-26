@@ -198,6 +198,7 @@
           <button class="nav-item" data-nav="located">
             <svg class="icon"><use href="#i-pin" /></svg>With location
           </button>
+          <button class="nav-item" id="users-nav"><svg class="icon"><use href="#i-shield" /></svg>Users</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="workspace-info">
@@ -223,7 +224,7 @@
               <svg class="icon"><use href="#i-menu" /></svg></button
             ><span>Workspace</span
             ><svg class="icon"><use href="#i-arrow" /></svg
-            ><strong>Records</strong>
+            ><strong id="view-name">Records</strong>
           </div>
           <div class="account">
             <div class="account-copy">
@@ -242,6 +243,7 @@
           </div>
         </header>
         <main id="main-content">
+          <div id="records-view">
           <div class="page-heading">
             <div>
               <div class="heading-context">
@@ -404,6 +406,26 @@
               </div>
             </div>
           </section>
+          </div>
+          <section id="users-view" hidden aria-labelledby="users-title">
+            <div class="page-heading"><div><h1 id="users-title">Users</h1><p>Review field contributors and manage permission to upload records.</p></div><button class="secondary" id="users-refresh">Refresh users</button></div>
+            <section class="records-panel">
+              <div class="panel-heading"><div><h2>Upload approval</h2><p>Pending and rejected users can sign in. Only approved users can upload.</p></div></div>
+              <div class="user-filters"><label for="users-status">Approval status</label><select id="users-status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="">All users</option></select></div>
+              <p id="users-message" class="user-message" role="status" aria-live="polite"></p>
+              <div id="users-list" class="users-list"></div>
+              <div class="pagination"><span id="users-page-label"></span><div><button class="pagination-button" id="users-previous">Previous</button><button class="pagination-button" id="users-next">Next</button></div></div>
+            </section>
+          </section>
+          <dialog id="approval-dialog" class="approval-dialog" aria-labelledby="approval-title">
+            <form id="approval-form"><h2 id="approval-title">Review user</h2><p id="approval-profile" class="muted"></p>
+              <label for="approval-status">Upload approval</label><select id="approval-status" required><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
+              <label for="approval-reason">Reason (optional)</label><textarea id="approval-reason" maxlength="2000" rows="4"></textarea>
+              <p class="muted">This changes upload permission immediately. Existing records remain available to their owner.</p>
+              <p id="approval-error" class="error-message" role="alert" hidden></p>
+              <div class="approval-actions"><button type="button" id="approval-cancel" class="secondary">Cancel</button><button type="submit" id="approval-save" class="primary">Save approval</button></div>
+            </form>
+          </dialog>
           <footer class="main-footer">
             <span
               >NWASH <span class="footer-divider">/</span> Field

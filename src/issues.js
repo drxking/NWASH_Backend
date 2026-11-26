@@ -1,3 +1,4 @@
+import { ApprovalError, requireUploadApproval, sendApprovalError } from './approval.js';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Prisma } from '@prisma/client';
@@ -22,6 +23,7 @@ async function ensureFiles(row, storage) {
 }
 
 function errorResponse(req, res, error) {
+  if (error instanceof ApprovalError) return sendApprovalError(res, error);
   if (error instanceof ApiError) return sendError(res, error.code, error.details);
   if (error instanceof Prisma.PrismaClientInitializationError || ['P1001', 'P1002', 'P1017'].includes(error?.code) || ['ENOSPC', 'EROFS', 'EACCES'].includes(error?.code)) {
     logServerError(req, 'SERVICE_UNAVAILABLE');
@@ -41,6 +43,8 @@ export function installIssueRoutes(app, prisma, config, storage) {
   });
 
   app.post('/api/v1/issues', auth, async (req, res) => {
+    try { await requireUploadApproval(prisma, req.authUser.id); }
+    catch (error) { return errorResponse(req, res, error); }
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const ipRetry = limiter.check(`upload:ip:${ip}`, config.uploadIpLimit, config.uploadWindowMs);
     const userRetry = limiter.check(`upload:user:${req.authUser.id}`, config.uploadUserLimit, config.uploadWindowMs);
@@ -66,9 +70,11 @@ export function installIssueRoutes(app, prisma, config, storage) {
       let row;
       try {
         row = await prisma.$transaction(async (tx) => {
+          await requireUploadApproval(tx, ownerId);
           const existing = await tx.issue.findUnique({ where: { ownerId_clientIssueId: { ownerId, clientIssueId: metadata.clientIssueId } }, include: includeAttachments });
           if (existing) {
             if (existing.fingerprint !== contentFingerprint) throw new ApiError('ISSUE_CONTENT_CONFLICT');
+            await requireUploadApproval(tx, ownerId, true);
             replayed = true;
             return existing;
           }
@@ -84,6 +90,7 @@ export function installIssueRoutes(app, prisma, config, storage) {
             });
           }
           await storage.beforeCommit();
+          await requireUploadApproval(tx, ownerId, true);
           return tx.issue.create({
             data: {
               id: randomUUID(), ownerId, clientIssueId: metadata.clientIssueId,
@@ -100,7 +107,10 @@ export function installIssueRoutes(app, prisma, config, storage) {
       } catch (error) {
         await storage.removePromoted(promotedKeys);
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          row = await prisma.issue.findUnique({ where: { ownerId_clientIssueId: { ownerId, clientIssueId: metadata.clientIssueId } }, include: includeAttachments });
+          row = await prisma.$transaction(async tx => {
+            await requireUploadApproval(tx, ownerId, true);
+            return tx.issue.findUnique({ where: { ownerId_clientIssueId: { ownerId, clientIssueId: metadata.clientIssueId } }, include: includeAttachments });
+          });
           if (!row) throw error;
           if (row.fingerprint !== contentFingerprint) throw new ApiError('ISSUE_CONTENT_CONFLICT');
           replayed = true;

@@ -52,10 +52,15 @@ model User {
   phoneNumber String? @unique @map("phone_number") @db.VarChar(16)
   address String? @db.VarChar(500)
   phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(3)
+  approvalStatus ApprovalStatus @default(pending) @map("approval_status")
+  approvalUpdatedAt DateTime? @map("approval_updated_at") @db.Timestamptz(3)
+  approvalUpdatedBy String? @map("approval_updated_by") @db.Uuid
+  approvalReason String? @map("approval_reason") @db.VarChar(2000)
   devices DeviceBinding[]
   sessions AuthSession[]
   issues       Issue[]
 
+  @@index([approvalStatus, createdAt(sort: Desc), id(sort: Desc)])
   @@map("users")
 }
 
@@ -155,4 +160,25 @@ model AuthSession {
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   @@index([userId])
   @@map("auth_sessions")
+}
+
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+// Deliberately no cascading user relations: audit survives account removal.
+model ApprovalAudit {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  targetId String @map("target_id") @db.Uuid
+  oldStatus ApprovalStatus @map("old_status")
+  newStatus ApprovalStatus @map("new_status")
+  reason String? @db.VarChar(2000)
+  timestamp DateTime @default(now()) @db.Timestamptz(3)
+  requestId String @map("request_id") @db.Uuid
+  @@index([targetId, timestamp])
+  @@map("approval_audits")
 }
