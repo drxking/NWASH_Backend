@@ -45,7 +45,9 @@ location / {
 }
 ```
 
-Verify `https://YOUR_API_DOMAIN/api/v1/ready` and open `https://YOUR_API_DOMAIN/admin/`. Production admin cookies require HTTPS. The local HTTP health endpoints remain available for diagnostics. TLS is configured on the VPS, outside this Compose stack.
+Verify `https://YOUR_API_DOMAIN/api/v1/ready` and open `https://YOUR_API_DOMAIN/admin/`. Production admin cookies require HTTPS by default. The local HTTP health endpoints remain available for diagnostics. TLS is configured on the VPS, outside this Compose stack.
+
+For temporary access over plain HTTP, explicitly set `ADMIN_COOKIE_SECURE=false` in the VPS `.env`, rebuild/recreate with `docker compose up --build -d api`, and log in again. This sends admin credentials and session cookies without encryption; restore `ADMIN_COOKIE_SECURE=true` when HTTPS is configured. For direct access without a reverse proxy, use `TRUST_PROXY_HOPS=0`. If publishing directly to the VPS IP, `API_BIND_IP` must be that interface's IP or `0.0.0.0`; keep loopback when using the host proxy.
 
 ### Updates and backups
 
@@ -170,7 +172,7 @@ docker compose up -d --no-deps --force-recreate api
 
 For a local Node process, restart it after setup. Open `http://localhost:8000/admin/` (or your configured host/port) and sign in with the configured email and password. Additional existing email/password accounts can be authorized by adding their addresses to the comma-separated `SUPERADMIN_EMAILS` setting, then recreating/restarting the API. An empty allowlist disables all admin logins. Public signup cannot set admin permissions.
 
-Admin sessions use a separate JWT audience and an HttpOnly, SameSite=Strict cookie scoped to `/admin`, expire after one hour, and are revoked on logout. Every admin data and media request rechecks the allowlist, disabled-account state, and session. Mobile tokens are not accepted by admin routes. JSON-only, same-origin state changes, login rate limits, a content security policy, and private/no-store responses protect the workspace. Set `ADMIN_COOKIE_SECURE=true` when serving over HTTPS; `NODE_ENV=production` always enables secure cookies. Set trusted proxy hops correctly when TLS terminates at a reverse proxy.
+Admin sessions use a separate JWT audience and an HttpOnly, SameSite=Strict cookie scoped to `/admin`, expire after one hour, and are revoked on logout. Every admin data and media request rechecks the allowlist, disabled-account state, and session. Mobile tokens are not accepted by admin routes. JSON-only, same-origin state changes, login rate limits, a content security policy, and private/no-store responses protect the workspace. Set `ADMIN_COOKIE_SECURE=true` when serving over HTTPS; production defaults to secure cookies unless explicitly overridden with `false`. Set trusted proxy hops correctly when TLS terminates at a reverse proxy.
 
 For non-interactive provisioning, `SUPERADMIN_SETUP_EMAIL`, `SUPERADMIN_SETUP_NAME`, and `SUPERADMIN_SETUP_PASSWORD` can be supplied to `npm run admin:setup` through a secret manager or environment. Do not commit credentials. To revoke access, remove the email from `SUPERADMIN_EMAILS` and recreate/restart the API.
 

@@ -40,7 +40,7 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-nwash-mobile}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
-      ADMIN_COOKIE_SECURE: "true"
+      ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-true}
       NODE_ENV: production
     ports:
       - "${API_BIND_IP:-127.0.0.1}:${API_PORT:-8001}:8000"

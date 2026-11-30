@@ -14,7 +14,7 @@
     "seed:dev": "node scripts/seed-dev.js",
     "uploads:cleanup": "node scripts/cleanup-uploads.js",
     "test:prepare": "node scripts/prepare-test-db.js",
-    "test:unit": "node --test test/contract.test.js test/multipart.test.js test/storage.test.js",
+    "test:unit": "node --test test/config.test.js test/contract.test.js test/multipart.test.js test/storage.test.js",
     "test": "npm run test:prepare && node --test test/*.test.js",
     "admin:setup": "node scripts/setup-superadmin.js"
   },
