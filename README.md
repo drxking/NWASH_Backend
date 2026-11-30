@@ -2,21 +2,68 @@
 
 JavaScript, Node.js 24 LTS, Express, PostgreSQL, Prisma, and Argon2id. Authentication keeps the existing User table and session response. The new issue API accepts immutable, authenticated upload snapshots. See [openapi.yaml](openapi.yaml) for the schema and [FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md) for the mobile mapping.
 
-## Start
+## Deploy to a VPS
 
-Copy `.env.example` to `.env`. Replace the example database password in `POSTGRES_PASSWORD`, `DATABASE_URL`, and `TEST_DATABASE_URL` with the same URL-safe local value. Set `JWT_SECRET` to a unique random value of at least 32 bytes, for example from `openssl rand -hex 32`. Never commit `.env`.
+Install Docker Engine and the Docker Compose v2 plugin on the VPS, then clone this repository. Keep the checkout in the same directory on later deployments so Compose keeps using the same named volumes. `compose.yaml` is the production configuration and is automatically selected by `docker compose`.
+
+Copy `.env.example` to `.env` and run `chmod 600 .env`. Set `POSTGRES_PASSWORD` and `JWT_SECRET` to separate random values generated with `openssl rand -hex 32`. Keep `POSTGRES_USER` and `POSTGRES_DB` URL-safe as well. Compose constructs the database URL automatically; `DATABASE_URL` and `TEST_DATABASE_URL` in the example are for running Node directly on the host. Never commit `.env`.
+
+Keep `API_BIND_IP=127.0.0.1` and `API_PORT=8001`. Compose publishes host port 8001 to container port 8000, so another service can keep using host port 8000. Set `TRUST_PROXY_HOPS=1` when using one reverse proxy on the host, as described below. Set `SUPERADMIN_EMAILS` to authorized admin email addresses when provisioning admins.
 
 ```bash
+docker compose config --quiet
 docker compose up --build -d
 docker compose ps
 docker compose logs --tail=100 api postgres
-curl http://127.0.0.1:8000/api/v1/health
-curl http://127.0.0.1:8000/api/v1/ready
+curl http://127.0.0.1:8001/api/v1/health
+curl http://127.0.0.1:8001/api/v1/ready
 ```
 
-Compose applies committed Prisma migrations before starting the API. It bind mounts source for development restarts. PostgreSQL and issue uploads use named persistent volumes; the private issue upload volume is outside the public web root. After a dependency change, use `docker compose up --build --renew-anon-volumes -d`. To apply migrations manually, use `docker compose run --rm api npm run db:migrate`. To run outside Docker, start the two databases with `docker compose up -d postgres postgres_test`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm start`.
+Compose waits for PostgreSQL, then applies committed Prisma migrations before starting the API. The image contains the application and generated Prisma client, runs as the unprivileged Node user, and retains the Prisma CLI for migrations. Source code and host dependencies are not mounted in production. Both services restart automatically after failure or a VPS reboot; logs rotate. Health checks report readiness, but an unhealthy status alone does not restart a running container. The test database starts only when explicitly requested.
 
-The API listens on `0.0.0.0:8000` inside its container. `API_BIND_IP` controls which host interface publishes port 8000. Set it to the computer's Wi-Fi IPv4 address for a physical phone and recreate the API container. The current development phone URL is `http://192.168.1.76:8000/api/v1` only when that is the computer's actual LAN address. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use HTTPS in production. Set `TRUST_PROXY_HOPS` only for a trusted reverse proxy.
+PostgreSQL has no published host port. Database files and private issue uploads use the `postgres_data` and `issue_uploads` named volumes. For an existing deployment, back up both before upgrading and retain the existing Compose project name (the directory name by default). Existing upload volumes must be writable by UID/GID 1000, the image's Node user; older root-owned volumes may need a one-time ownership adjustment before deploying. Do not use `docker compose down -v` on a deployment whose data you need. Changing `POSTGRES_PASSWORD` in `.env` does not change an already initialized database password; rotate it inside PostgreSQL as well.
+
+For an older root-owned upload volume, stop the API and run `docker compose run --rm --no-deps --user root api chown -R node:node /app/uploads` once, then start the API again. New volumes inherit the correct ownership from the image.
+
+### HTTPS and reverse proxy
+
+Point your API domain at the VPS and configure an HTTPS reverse proxy such as Nginx on the host. Install a valid TLS certificate (for example using Certbot), forward to `127.0.0.1:8001`, and redirect HTTP to HTTPS. Allow inbound SSH, HTTP and HTTPS in the VPS firewall. The default Compose configuration keeps the API accessible only through the host and does not publish PostgreSQL.
+
+In the Nginx HTTPS server block for your domain, use this location configuration. The body limit matches the default 200 MiB application limit; adjust both together if needed. Overwriting the forwarded headers makes `TRUST_PROXY_HOPS=1` appropriate for this single-proxy setup.
+
+```nginx
+client_max_body_size 200m;
+
+location / {
+    proxy_pass http://127.0.0.1:8001;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+}
+```
+
+Verify `https://YOUR_API_DOMAIN/api/v1/ready` and open `https://YOUR_API_DOMAIN/admin/`. Production admin cookies require HTTPS. The local HTTP health endpoints remain available for diagnostics. TLS is configured on the VPS, outside this Compose stack.
+
+### Updates and backups
+
+Before each update, stop API writes and take a coordinated backup of PostgreSQL and the upload volume. Store backups off the VPS and test restoration. With API writers stopped, a database dump can be taken using `docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > database.dump`; also archive the `issue_uploads` volume at the same point. Then deploy the updated checkout with `docker compose up --build -d` and check readiness and logs. Migrations run on each API container start; a failed migration prevents the API from serving. To apply migrations manually, use `docker compose run --rm api npm run db:migrate`. Schema changes can require restoring the backup when rolling back application code.
+
+## Local development
+
+Use the development override for source mounts, Node watch mode, insecure local admin cookies, and a loopback PostgreSQL port:
+
+For the local development examples below, set `API_PORT=8000` in your local `.env`. Keep `API_PORT=8001` on the VPS.
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml up --build -d
+```
+
+Use both `-f` arguments for subsequent development Compose commands. After a dependency change, add `--renew-anon-volumes` to the command above. For phone access, set `API_BIND_IP` to the computer's Wi-Fi IPv4 address and recreate the API container. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use `TRUST_PROXY_HOPS=0` for direct access.
+
+To run Node outside Docker, start the databases with `docker compose -f compose.yaml -f compose.dev.yaml up -d postgres postgres_test`. Set matching passwords in the host `DATABASE_URL` and `TEST_DATABASE_URL`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm start`.
 
 Phone signup and login use phone number + Android ID/iOS IDFV directly, without OTP or a device credential. See [phone contracts and rollout](docs/PHONE_AUTH.md) for endpoints, setup and limitations.
 
@@ -95,8 +142,8 @@ The first cleanup command is a dry run. Back up the database and upload volume t
 Run real PostgreSQL integration tests (the test database is separate and uses temporary storage):
 
 ```bash
-docker compose up -d postgres_test
-docker compose exec api npm test
+docker compose -f compose.yaml -f compose.dev.yaml up --build -d api postgres_test
+docker compose -f compose.yaml -f compose.dev.yaml exec api npm test
 ```
 
 `npm test` applies migrations to `TEST_DATABASE_URL` before running tests. Parser, metadata, and media checks can also run without PostgreSQL via `npm run test:unit`. The optional development seed is `npm run seed:dev` with `SEED_FULL_NAME`, `SEED_EMAIL`, and `SEED_PASSWORD` set in the environment. In Compose, pass them with `docker compose exec -e SEED_FULL_NAME='Name' -e SEED_EMAIL='email@example.com' -e SEED_PASSWORD='your-local-password' api npm run seed:dev`. It never overwrites existing accounts and refuses `NODE_ENV=production`. Older `reports` and `media` tables remain for data preservation, but their public routes are retired.
@@ -114,10 +161,10 @@ npm run admin:setup
 
 Enter an email, name, and password when prompted. Password entry is hidden. For an existing email account, enter its current password; the command grants access without resetting credentials. It creates a new email/password account when the email does not exist and writes its email into `SUPERADMIN_EMAILS` in the local `.env`, preserving existing entries. Existing phone accounts need an email and password before they can use the admin login. The setup command uses the configured `DATABASE_URL` and does not change existing passwords.
 
-For Compose, run setup in the API container, then recreate the API service so it loads the updated allowlist:
+For production Compose, run setup in a temporary container. The account is saved in PostgreSQL, but the command's `.env` edit is local to that temporary container. Add the email to `SUPERADMIN_EMAILS` in the **host** `.env` yourself (preserving other authorized addresses), then recreate the API to load it:
 
 ```bash
-docker compose exec api npm run admin:setup
+docker compose run --rm api npm run admin:setup
 docker compose up -d --no-deps --force-recreate api
 ```
 

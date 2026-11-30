@@ -1,11 +1,24 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
     init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     working_dir: /app
-    command: ["sh", "-c", "npm run db:generate && npm run db:migrate && exec node --watch src/server.js"]
+    command: ["sh", "-c", "npm run db:migrate && exec node src/server.js"]
     environment:
       HOST: 0.0.0.0
       PORT: 8000
@@ -19,7 +32,6 @@ services:
       UPLOAD_IP_LIMIT: ${UPLOAD_IP_LIMIT:-30}
       UPLOAD_USER_LIMIT: ${UPLOAD_USER_LIMIT:-60}
       DATABASE_URL: postgresql://${POSTGRES_USER:-tap}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tap_renovation}?schema=public
-      TEST_DATABASE_URL: postgresql://${POSTGRES_USER:-tap}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres_test:5432/tap_renovation_test?schema=public
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       DEVICE_HMAC_SECRET: ${DEVICE_HMAC_SECRET:-}
       DEVICE_HMAC_VERSION: ${DEVICE_HMAC_VERSION:-}
@@ -28,16 +40,11 @@ services:
       JWT_AUDIENCE: ${JWT_AUDIENCE:-nwash-mobile}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
-      ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
-      NODE_ENV: ${NODE_ENV:-development}
+      ADMIN_COOKIE_SECURE: "true"
+      NODE_ENV: production
     ports:
-      - "${API_BIND_IP:-127.0.0.1}:8000:8000"
+      - "${API_BIND_IP:-127.0.0.1}:${API_PORT:-8001}:8000"
     volumes:
-      - type: bind
-        source: .
-        target: /app
-      - type: volume
-        target: /app/node_modules
       - type: volume
         source: issue_uploads
         target: /app/uploads
@@ -49,15 +56,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+      start_period: 60s
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tap}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-tap_renovation}
-    ports:
-      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -66,7 +73,9 @@ services:
       timeout: 5s
       retries: 10
   postgres_test:
+    profiles: ["test"]
     image: postgres:16-alpine
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tap}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
