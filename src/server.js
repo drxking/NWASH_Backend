@@ -6,6 +6,7 @@ import { IssueStorage } from './issue-storage.js';
 import { installIssueRoutes } from './issues.js';
 import { installApiFallback } from './http.js';
 import { installAdminRoutes } from './admin.js';
+import { startAnalysisWorker } from './analysis-worker.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -20,11 +21,13 @@ async function main() {
   installIssueRoutes(app, prisma, config, storage);
   await installAdminRoutes(app, prisma, config, storage);
   installApiFallback(app);
+  const analysisWorker = startAnalysisWorker(prisma, storage, config);
   const server = app.listen(config.port, config.host, () => {
     console.log(`NWASH API listening on ${config.host}:${config.port}`);
   });
   const shutdown = () => {
     server.close(async () => {
+      await analysisWorker.stop();
       await prisma.$disconnect();
       process.exit(0);
     });

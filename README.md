@@ -23,7 +23,7 @@ Compose waits for PostgreSQL, then applies committed Prisma migrations before st
 
 PostgreSQL has no published host port. Database files and private issue uploads use the `postgres_data` and `issue_uploads` named volumes. For an existing deployment, back up both before upgrading and retain the existing Compose project name (the directory name by default). Existing upload volumes must be writable by UID/GID 1000, the image's Node user; older root-owned volumes may need a one-time ownership adjustment before deploying. Do not use `docker compose down -v` on a deployment whose data you need. Changing `POSTGRES_PASSWORD` in `.env` does not change an already initialized database password; rotate it inside PostgreSQL as well.
 
-For an older root-owned upload volume, stop the API and run `docker compose run --rm --no-deps --user root api chown -R node:node /app/uploads` once, then start the API again. New volumes inherit the correct ownership from the image.
+For an older root-owned upload volume, stop the API and run `docker compose run --rm --no-deps --user root --cap-add CHOWN api chown -R node:node /app/uploads` once, then start the API again. New volumes inherit the correct ownership from the image.
 
 ### HTTPS and reverse proxy
 
@@ -79,7 +79,7 @@ Errors use `{"error":{"code":"VALIDATION_ERROR","message":"Invalid request.","de
 
 `POST /api/v1/issues` requires a bearer token and `Idempotency-Key: <clientIssueId>`. Send one `metadata` JSON field and exactly one binary `media:<clientAttachmentId>` field for each declared attachment. IDs are 1–128 ASCII letters, digits, underscore, or hyphen. No client owner, workflow status, file path, waveform, or display name is accepted. At least one nonblank description, photo, or audio note is required. Location alone is insufficient. Location is optional; `pending` cannot upload. Captured locations have coordinates, nonnegative accuracy, and a Unix **millisecond** timestamp. Missing `locationSource` remains null/legacy.
 
-Defaults: 20 photos, 10 audio notes, 15 MiB per photo, 30 MiB per audio note, 200 MiB total multipart body, and 128 KiB metadata. The environment variables in `.env.example` adjust them. Accepted photos are JPEG, PNG, HEIC, and HEIF; accepted audio is AAC in M4A/MP4 (declared `audio/mp4` or `audio/x-m4a`). The server inspects signatures and container structure, hashes each file, and chooses private storage keys. It does not transcode, transcribe, generate waveforms, or probe duration. `durationMs` is client reported and unverified. Device timestamps are preserved as reported and are not proof of event time.
+Defaults: 20 photos, 10 audio notes, 15 MiB per photo, 30 MiB per audio note, 200 MiB total multipart body, and 128 KiB metadata. The environment variables in `.env.example` adjust them. Accepted photos are JPEG, PNG, HEIC, and HEIF; accepted audio is AAC in M4A/MP4 (declared `audio/mp4` or `audio/x-m4a`). The server inspects signatures and container structure, hashes each file, and chooses private storage keys. Optional background AI processing converts photos as needed and transcribes audio; see [tap analysis setup and API](AI_ANALYSIS.md). The upload handler does not generate waveforms or probe duration. `durationMs` is client reported and unverified. Device timestamps are preserved as reported and are not proof of event time.
 
 201 means the complete snapshot is committed and retrievable. An identical retry returns 200 with `replayed:true`; a changed snapshot with the same owner and client id returns 409. Multipart ordering, HTTP filenames, and JSON key order do not change the fingerprint. Keep the queued snapshot and its files until success. An edit after upload requires a separately designed API.
 
@@ -153,7 +153,7 @@ docker compose -f compose.yaml -f compose.dev.yaml exec api npm test
 
 ## Superadmin workspace
 
-The backend serves a responsive, read-only admin dashboard at `/admin/` (the root URL redirects there). It includes record and evidence totals, search by description, client/server id or submitter, photo/audio/text filters, upload-date and location filters, pagination, and a detail drawer with submitter information, original photos, playable audio, downloads, and map links. It reads uploaded issues across all users; the retired legacy report tables remain unchanged. No frontend build or separate server is required. Assets and the Manrope font are served locally.
+The backend serves a responsive admin dashboard at `/admin/` (the root URL redirects there). It includes record and evidence totals, search by description, client/server id or submitter, photo/audio/text filters, upload-date and location filters, pagination, and a detail drawer with submitter information, original photos, playable audio, downloads, and map links. It reads uploaded issues across all users; the retired legacy report tables remain unchanged. No frontend build or separate server is required. Assets and the Manrope font are served locally.
 
 To create the first superadmin, run this in an interactive terminal:
 
@@ -181,3 +181,7 @@ The PostgreSQL admin integration tests are included in `npm test`, or run `npm r
 ## Account approval
 
 New registrations need admin approval to upload. Existing accounts migrate to approved; disabled accounts stay disabled. Use **Users** in the existing admin dashboard to review accounts. See [approval API and deployment guide](./APPROVAL_API.md) for contracts, curl examples, migration/rollback and audit retention.
+
+## AI tap assessments
+
+Enable background photo analysis, audio transcription, independent description/audio summaries, and combined recommendations using the server settings in `.env.example`. Results appear in the admin record drawer and `issue.analysis` in the mobile API. See [setup, response fields, retry behavior and media limits](AI_ANALYSIS.md). Processing is off by default; enabling it also queues existing records and incurs provider usage.

@@ -307,6 +307,21 @@ async function loadOverview() {
     }
   }
 }
+function analysisDetail(record) {
+  const analysis = record.analysis;
+  if (!analysis) return '';
+  const result = analysis.result;
+  const paragraph = (label, value) => `<h4>${escape(label)}</h4><p class="description">${escape(value || 'Not available.')}</p>`;
+  const list = (items) => items?.length ? `<ul>${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>` : '';
+  return `<section class="detail-section"><h3>AI tap assessment</h3><p>Status: ${escape(analysis.status)}${analysis.error ? ` · ${escape(analysis.error)}` : ''}</p>
+    <button class="secondary" id="refresh-analysis">Refresh results</button>
+    ${['failed', 'partial'].includes(analysis.status) ? '<button class="secondary" id="retry-analysis">Retry analysis</button>' : ''}
+    ${result ? `${paragraph('Description summary', result.descriptionSummary)}${paragraph('Audio summary', result.audioSummary)}${paragraph('Combined summary', result.overallSummary)}
+    ${result.photos.map(photo => `<h4>Photo ${record.attachments.filter(item => item.kind === 'photo').findIndex(item => item.id === photo.attachmentId) + 1}</h4><p>Tap condition: ${escape(photo.tapCondition.status)} · Sanitary condition: ${escape(photo.sanitaryCondition.status)}</p>${list(photo.tapCondition.observations)}${list(photo.sanitaryCondition.observations)}${list(photo.limitations)}`).join('')}
+    ${result.transcripts.map(transcript => paragraph(`Audio transcript (${transcript.attachmentId})`, transcript.text)).join('')}
+    <h4>Recommended actions</h4>${list(result.recommendations)}<h4>Limitations</h4>${list(result.limitations)}<p class="muted">${escape(result.waterSafety)}</p>
+    ${result.errors.length ? `<h4>Evidence processing errors</h4>${list(result.errors.map(error => `${error.attachmentId}: ${error.code}`))}` : ''}` : '<p class="muted">Results will appear after background processing. Refresh to check progress.</p>'}</section>`;
+}
 function renderDetail(record) {
   const photos = record.attachments.filter((item) => item.kind === 'photo');
   const audio = record.attachments.filter((item) => item.kind === 'audio');
@@ -315,12 +330,21 @@ function renderDetail(record) {
   $('#detail-content').innerHTML =
     `<div class="detail-meta">Record ${escape(record.id)}</div><h2 id="detail-title">${escape(record.description.trim() ? 'A field observation.' : photos.length ? 'A view from the field.' : 'A voice from the field.')}</h2>
     <section class="detail-section"><h3>Description</h3><p class="description">${escape(record.description.trim() || 'No written description was included with this record.')}</p></section>
+    ${analysisDetail(record)}
     <section class="detail-section"><h3>${icon('users')}Submitted by</h3><dl class="detail-grid">${field('Full name', record.owner.fullName)}${field('Phone number', record.owner.phoneNumber)}${field('Email', record.owner.email)}${field('Address', record.owner.address)}</dl></section>
     ${photos.length ? `<section class="detail-section"><h3>${icon('photo')}Photos <span class="count-pill">${photos.length}</span></h3><div class="photo-grid">${photos.map((item, index) => `<div><button class="photo-preview" data-photo="${escape(item.id)}" aria-label="Open photo ${index + 1}">${['image/jpeg', 'image/png'].includes(item.mimeType) ? `<img data-media src="${escape(item.contentPath)}" alt="Uploaded field photo ${index + 1}" loading="lazy">` : '<span class="media-fallback">HEIC / HEIF photo<br>Download the original to view.</span>'}<span>Photo ${index + 1} · ${size(item.sizeBytes)}</span></button><a class="download-link" href="${escape(item.contentPath)}" download="${escape(item.id)}.${item.mimeType.split('/')[1]}">Download original</a></div>`).join('')}</div></section>` : ''}
     ${audio.length ? `<section class="detail-section"><h3>${icon('audio')}Audio notes <span class="count-pill">${audio.length}</span></h3>${audio.map((item, index) => `<div class="audio-card"><div class="audio-label"><span>Field audio ${index + 1}</span><small>${size(item.sizeBytes)}</small></div><audio controls preload="none" src="${escape(item.contentPath)}" aria-label="Field audio ${index + 1}"></audio><a class="download-link" href="${escape(item.contentPath)}" download="${escape(item.id)}.m4a">Download original</a></div>`).join('')}</section>` : ''}
     <section class="detail-section"><h3>${icon('pin')}Location</h3>${record.location ? `<div class="location-card"><strong>${record.location.latitude.toFixed(5)}, ${record.location.longitude.toFixed(5)}</strong><p>${record.location.accuracy === null ? 'Accuracy not provided' : `Reported accuracy: ±${number(record.location.accuracy)} m`}${record.locationSource ? ` · ${escape(record.locationSource)}` : ''}<br>Coordinates and accuracy were supplied by the device.</p><a class="secondary" href="https://www.openstreetmap.org/?mlat=${record.location.latitude}&mlon=${record.location.longitude}#map=17/${record.location.latitude}/${record.location.longitude}" target="_blank" rel="noopener noreferrer">Open in map ${icon('link')}</a></div>` : '<p class="muted">No coordinates were included with this upload.</p>'}</section>
     <section class="detail-section"><h3>Record information</h3><dl class="detail-grid">${field('Uploaded', `${date(record.receivedAt)} at ${time(record.receivedAt)}`)}${field('Created on device', `${date(record.clientCreatedAt)} at ${time(record.clientCreatedAt)}`)}${field('Updated on device', `${date(record.clientUpdatedAt)} at ${time(record.clientUpdatedAt)}`)}${field('Client reference', record.clientIssueId)}</dl><p class="muted">Device timestamps are reported by the submitter. Uploaded time is recorded by the server.</p></section>`;
   bindMediaErrors($('#detail-content'));
+  $('#refresh-analysis')?.addEventListener('click', () => openRecord(record.id));
+  $('#retry-analysis')?.addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    try {
+      await api(`/records/${encodeURIComponent(record.id)}/analysis/retry`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      await openRecord(record.id);
+    } catch (error) { toast(error.message); event.target.disabled = false; }
+  });
   $$('#detail-content [data-photo]').forEach((button) =>
     button.addEventListener('click', () => {
       const item = photos.find((photo) => photo.id === button.dataset.photo);

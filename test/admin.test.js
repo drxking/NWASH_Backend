@@ -274,6 +274,23 @@ test('superadmin workspace authorization, records, filters, media and sessions',
         assert.equal((await request('/api/records/not-an-id')).status, 404);
       },
     );
+    await t.test('analysis retry requires admin cookie, same origin, enabled AI and a retryable state', async () => {
+      const path = `/api/records/${recordId}/analysis/retry`;
+      assert.equal((await post(path, {}, { Cookie: '' })).status, 401);
+      assert.equal((await post(path, {}, { Origin: 'https://other.example' })).status, 403);
+      assert.equal((await post(path, {})).status, 503);
+      config.aiEnabled = true;
+      assert.equal((await post(path, {})).status, 409);
+      await prisma.issue.update({ where: { id: recordId }, data: { analysisStatus: 'failed', analysisAttempts: 3, analysisError: 'AI_HTTP_429' } });
+      assert.equal((await post(path, {})).status, 202);
+      const row = await prisma.issue.findUnique({ where: { id: recordId } });
+      assert.equal(row.analysisStatus, 'pending');
+      assert.equal(row.analysisAttempts, 0);
+      const detail = await (await request(`/api/records/${recordId}`)).json();
+      assert.equal(detail.record.analysis.status, 'pending');
+      assert.equal(detail.record.analysis.error, null);
+      config.aiEnabled = false;
+    });
     await t.test(
       'serves private original media with byte ranges and reports missing files',
       async () => {

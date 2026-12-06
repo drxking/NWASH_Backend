@@ -16,7 +16,17 @@ export function loadConfig(env = process.env) {
     if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${key} must be a positive integer`);
     return value;
   };
+  if (env.AI_ENABLED && !['true', 'false'].includes(env.AI_ENABLED)) throw new Error('AI_ENABLED must be true or false');
+  const aiEnabled = env.AI_ENABLED === 'true';
+  if (aiEnabled && !env.OPENAI_API_KEY?.trim()) throw new Error('OPENAI_API_KEY is required when AI_ENABLED=true');
   return {
+    aiEnabled,
+    openaiApiKey: env.OPENAI_API_KEY?.trim() || '',
+    aiModel: env.AI_MODEL?.trim() || 'gpt-5-nano',
+    aiTranscriptionModel: env.AI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe',
+    aiTimeoutMs: positive('AI_TIMEOUT_MS', 120000),
+    aiPollMs: positive('AI_POLL_MS', 5000),
+    aiMaxAttempts: positive('AI_MAX_ATTEMPTS', 3),
     superadminEmails: (env.SUPERADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean),
     adminCookieSecure: env.ADMIN_COOKIE_SECURE === 'true' ||
       (env.NODE_ENV === 'production' && env.ADMIN_COOKIE_SECURE !== 'false'),

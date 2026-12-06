@@ -97,6 +97,12 @@ export function issueResponse(row) {
     clientUpdatedAt: row.clientUpdatedAt.toISOString(),
     receivedAt: row.receivedAt.toISOString(),
     description: row.description,
+    analysis: {
+      status: row.analysisStatus ?? 'pending',
+      result: row.analysisResult ?? null,
+      error: row.analysisError ?? null,
+      analyzedAt: row.analyzedAt?.toISOString() ?? null,
+    },
     locationStatus: row.locationStatus,
     locationSource: row.locationSource,
     location: row.locationStatus === 'captured' ? { latitude: row.latitude, longitude: row.longitude, accuracy: row.accuracy, timestamp: Number(row.locationTimestamp) } : null,

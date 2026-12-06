@@ -808,7 +808,10 @@ components:
       - locationSource
       - location
       - attachments
+      - analysis
       properties:
+        analysis:
+          $ref: '#/components/schemas/IssueAnalysis'
         id:
           type: string
           format: uuid
@@ -843,6 +846,104 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Attachment'
+    IssueAnalysis:
+      type: object
+      required: [status, result, error, analyzedAt]
+      properties:
+        status:
+          type: string
+          enum: [pending, processing, completed, partial, failed]
+        error:
+          type: [string, 'null']
+        analyzedAt:
+          type: [string, 'null']
+          format: date-time
+        result:
+          oneOf:
+          - $ref: '#/components/schemas/AnalysisResult'
+          - type: 'null'
+    AnalysisResult:
+      type: object
+      description: AI assessment and source-linked evidence. See AI_ANALYSIS.md for processing semantics and media limits.
+      required: [schemaVersion, model, transcriptionModel, descriptionSummary, audioSummary, overallSummary, photos, transcripts, recommendations, limitations, errors, waterSafety]
+      properties:
+        schemaVersion:
+          type: integer
+          const: 1
+        model:
+          type: string
+        transcriptionModel:
+          type: string
+        descriptionSummary:
+          type: [string, 'null']
+          description: Summary of written description only; null when absent or not yet summarized.
+        audioSummary:
+          type: [string, 'null']
+          description: Summary of transcribed audio only; null when absent or not yet summarized.
+        overallSummary:
+          type: string
+        waterSafety:
+          type: string
+        photos:
+          type: array
+          items:
+            type: object
+            required: [attachmentId, tapVisible, tapCondition, sanitaryCondition, limitations]
+            properties:
+              attachmentId:
+                type: string
+                format: uuid
+              tapVisible:
+                type: boolean
+              tapCondition:
+                $ref: '#/components/schemas/VisualCondition'
+              sanitaryCondition:
+                $ref: '#/components/schemas/VisualCondition'
+              limitations:
+                type: array
+                items:
+                  type: string
+        transcripts:
+          type: array
+          items:
+            type: object
+            required: [attachmentId, text]
+            properties:
+              attachmentId:
+                type: string
+                format: uuid
+              text:
+                type: string
+        recommendations:
+          type: array
+          items:
+            type: string
+        limitations:
+          type: array
+          items:
+            type: string
+        errors:
+          type: array
+          items:
+            type: object
+            required: [attachmentId, code]
+            properties:
+              attachmentId:
+                type: string
+                format: uuid
+              code:
+                type: string
+    VisualCondition:
+      type: object
+      required: [status, observations]
+      properties:
+        status:
+          type: string
+          enum: [good, needs_attention, poor, unknown]
+        observations:
+          type: array
+          items:
+            type: string
     Device:
       type: object
       additionalProperties: false

@@ -233,6 +233,20 @@ export async function installAdminRoutes(app, prisma, config, storage) {
     if (!row) return sendError(res, 'NOT_FOUND');
     res.json({ record: publicRecord(row) });
   });
+  router.post('/api/records/:id/analysis/retry', async (req, res) => {
+    if (!uuid.test(req.params.id)) return sendError(res, 'NOT_FOUND');
+    if (!config.aiEnabled) return sendError(res, 'SERVICE_UNAVAILABLE');
+    const retry = limiter.check(`analysis:${req.authUser.id}`, 10, 60000);
+    if (retry) return sendError(res, 'RATE_LIMITED', [], retry);
+    const row = await prisma.issue.findUnique({ where: { id: req.params.id }, select: { analysisStatus: true } });
+    if (!row) return sendError(res, 'NOT_FOUND');
+    const updated = await prisma.issue.updateMany({
+      where: { id: req.params.id, analysisStatus: { in: ['failed', 'partial'] } },
+      data: { analysisStatus: 'pending', analysisAttempts: 0, analysisNextAt: new Date(), analysisLease: null, analysisError: null },
+    });
+    if (!updated.count) return res.status(409).json({ error: { message: 'Only failed or partial analyses can be retried.' } });
+    res.status(202).json({ status: 'pending' });
+  });
   router.get('/api/records/:id/attachments/:attachmentId', async (req, res) => {
     if (!uuid.test(req.params.id) || !uuid.test(req.params.attachmentId))
       return sendError(res, 'NOT_FOUND');

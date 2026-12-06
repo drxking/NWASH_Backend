@@ -81,8 +81,16 @@ model Issue {
   locationTimestamp BigInt?         @map("location_timestamp")
   fingerprint       String          @db.Char(64)
   attachments       Attachment[]
+  analysisStatus    String          @default("pending") @map("analysis_status")
+  analysisResult    Json?           @map("analysis_result")
+  analysisAttempts  Int             @default(0) @map("analysis_attempts")
+  analysisNextAt    DateTime        @default(now()) @map("analysis_next_at") @db.Timestamptz(3)
+  analysisLease     String?         @map("analysis_lease") @db.Uuid
+  analysisError     String?         @map("analysis_error")
+  analyzedAt        DateTime?       @map("analyzed_at") @db.Timestamptz(3)
 
   @@unique([ownerId, clientIssueId])
+  @@index([analysisStatus, analysisNextAt])
   @@index([ownerId, clientCreatedAt(sort: Desc), id(sort: Desc)])
   @@map("issues")
 }
