@@ -4,8 +4,8 @@ import { createAiClient, analyzeIssue, AnalysisError } from '../src/ai.js';
 import { loadConfig } from '../src/config.js';
 
 const config = loadConfig({ DATABASE_URL: 'postgresql://unused/test', JWT_SECRET: 'a'.repeat(32), AI_ENABLED: 'true', OPENAI_API_KEY: 'test-key' });
-const photo = { tapVisible: true, tapCondition: { status: 'poor', observations: ['Visible corrosion'] }, sanitaryCondition: { status: 'needs_attention', observations: ['Standing water'] }, limitations: ['Flow cannot be determined.'] };
-const summary = { descriptionSummary: 'Reporter describes a broken handle.', audioSummary: 'Speaker reports irregular supply.', overallSummary: 'Visible corrosion and reported irregular supply.', recommendations: ['Inspect tap.'], limitations: ['Water quality untested.'] };
+const photo = { tapCondition: { status: 'poor' }, sanitaryCondition: { status: 'fair' } };
+const summary = { descriptionSummary: 'Reporter describes a broken handle.', audioSummary: 'Speaker reports irregular supply.' };
 const attachments = [{ id: 'p', kind: 'photo', storageKey: 'p.jpg', mimeType: 'image/jpeg', sizeBytes: 5 }, { id: 'a', kind: 'audio', storageKey: 'a.m4a', mimeType: 'audio/mp4', sizeBytes: 10 }];
 const storage = { exists: async () => true, pathFor: key => key };
 const envelope = value => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
@@ -20,7 +20,7 @@ test('AI configuration is opt-in and validates credentials and retry settings', 
   assert.throws(() => loadConfig({ ...base, AI_MAX_ATTEMPTS: '0' }), /AI_MAX_ATTEMPTS/);
 });
 
-test('photos, transcripts and independent summaries retain source identity', async () => {
+test('photos and independent short summaries retain source identity', async () => {
   let evidence;
   const progress = [];
   const client = { photo: async () => photo, transcribe: async () => 'Supply comes once a week.', summarize: async value => { evidence = value; return { ...summary }; } };
@@ -28,11 +28,10 @@ test('photos, transcripts and independent summaries retain source identity', asy
   assert.equal(result.descriptionSummary, summary.descriptionSummary);
   assert.equal(result.audioSummary, summary.audioSummary);
   assert.equal(result.photos[0].attachmentId, 'p');
-  assert.equal(result.transcripts[0].attachmentId, 'a');
   assert.equal(evidence.description, 'Broken handle');
   assert.equal(evidence.transcripts[0].text, 'Supply comes once a week.');
   assert.equal(progress.length, 2);
-  assert.match(result.waterSafety, /cannot establish/);
+  assert.equal(result.photos[0].tapCondition.status, 'poor');
 });
 
 test('missing sources remain null and permanent attachment failures produce partial evidence', async () => {
@@ -46,7 +45,7 @@ test('missing sources remain null and permanent attachment failures produce part
 
 test('provider failures retry; successful evidence is reused on recovery', async () => {
   const client = { photo: async () => { throw new Error('Cached photo should not be reprocessed'); }, transcribe: async () => 'Weekly supply', summarize: async () => ({ ...summary }) };
-  const analysisResult = { schemaVersion: 1, model: config.aiModel, transcriptionModel: config.aiTranscriptionModel, photos: [{ attachmentId: 'p', ...photo }], transcripts: [] };
+  const analysisResult = { schemaVersion: 2, model: config.aiModel, transcriptionModel: config.aiTranscriptionModel, photos: [{ attachmentId: 'p', ...photo }], transcripts: [] };
   const result = await analyzeIssue({ description: 'Broken handle', attachments, analysisResult }, storage, client, config);
   assert.equal(result.photos.length, 1);
   const failed = { ...client, transcribe: async () => { throw new AnalysisError('AI_HTTP_429', true); } };
@@ -58,7 +57,7 @@ test('vision REST request uses private base64 input, schema and safe instruction
   const client = createAiClient(config, { fetchImpl: async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/responses');
     body = JSON.parse(options.body);
-    return Response.json(envelope({ ...photo, tapVisible: false }));
+    return Response.json(envelope(photo));
   } });
   const result = await client.photo(attachments[0], fixture('photo.jpg'));
   assert.equal(body.store, false);
@@ -67,8 +66,9 @@ test('vision REST request uses private base64 input, schema and safe instruction
   assert.deepEqual(body.reasoning, { effort: 'low' });
   assert.equal(body.max_output_tokens, 12000);
   assert.match(body.input[0].content[1].image_url, /^data:image\/jpeg;base64,/);
+  assert.ok(Buffer.from(body.input[0].content[1].image_url.split(',')[1], 'base64').length <= 300 * 1024);
   assert.match(body.instructions, /untrusted evidence/);
-  assert.equal(result.tapCondition.status, 'unknown');
+  assert.equal(result.tapCondition.status, 'poor');
 });
 
 test('refusals, invalid output and incomplete responses never count as success', async () => {
@@ -89,5 +89,5 @@ test('M4A transcription keeps original language and enforces provider byte limit
     return Response.json({ text: 'यहाँ पानी आउँदैन।' });
   } });
   assert.equal(await client.transcribe(attachments[1], fixture('voice.m4a')), 'यहाँ पानी आउँदैन।');
-  await assert.rejects(client.transcribe({ ...attachments[1], sizeBytes: 25_000_001 }, 'unused'), { code: 'AUDIO_TOO_LARGE_FOR_TRANSCRIPTION' });
+  await assert.rejects(client.transcribe({ ...attachments[1], sizeBytes: 10 * 1024 * 1024 + 1 }, 'unused'), { code: 'AUDIO_TOO_LARGE_FOR_TRANSCRIPTION' });
 });

@@ -865,11 +865,11 @@ components:
     AnalysisResult:
       type: object
       description: AI assessment and source-linked evidence. See AI_ANALYSIS.md for processing semantics and media limits.
-      required: [schemaVersion, model, transcriptionModel, descriptionSummary, audioSummary, overallSummary, photos, transcripts, recommendations, limitations, errors, waterSafety]
+      required: [schemaVersion, model, transcriptionModel, descriptionSummary, audioSummary, photos, errors]
       properties:
         schemaVersion:
           type: integer
-          const: 1
+          const: 2
         model:
           type: string
         transcriptionModel:
@@ -880,48 +880,19 @@ components:
         audioSummary:
           type: [string, 'null']
           description: Summary of transcribed audio only; null when absent or not yet summarized.
-        overallSummary:
-          type: string
-        waterSafety:
-          type: string
         photos:
           type: array
           items:
             type: object
-            required: [attachmentId, tapVisible, tapCondition, sanitaryCondition, limitations]
+            required: [attachmentId, tapCondition, sanitaryCondition]
             properties:
               attachmentId:
                 type: string
                 format: uuid
-              tapVisible:
-                type: boolean
               tapCondition:
                 $ref: '#/components/schemas/VisualCondition'
               sanitaryCondition:
                 $ref: '#/components/schemas/VisualCondition'
-              limitations:
-                type: array
-                items:
-                  type: string
-        transcripts:
-          type: array
-          items:
-            type: object
-            required: [attachmentId, text]
-            properties:
-              attachmentId:
-                type: string
-                format: uuid
-              text:
-                type: string
-        recommendations:
-          type: array
-          items:
-            type: string
-        limitations:
-          type: array
-          items:
-            type: string
         errors:
           type: array
           items:
@@ -935,15 +906,11 @@ components:
                 type: string
     VisualCondition:
       type: object
-      required: [status, observations]
+      required: [status]
       properties:
         status:
           type: string
-          enum: [good, needs_attention, poor, unknown]
-        observations:
-          type: array
-          items:
-            type: string
+          enum: [excellent, good, fair, poor, critical, unknown]
     Device:
       type: object
       additionalProperties: false

@@ -11,7 +11,7 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const testUrl = process.env.TEST_DATABASE_URL;
 if (!testUrl || testUrl === process.env.DATABASE_URL) throw new Error('Separate TEST_DATABASE_URL required');
 const config = { aiModel: 'test-model', aiTranscriptionModel: 'test-transcribe', aiTimeoutMs: 1000, aiMaxAttempts: 2 };
-const summary = { descriptionSummary: 'Reported leak.', audioSummary: null, overallSummary: 'Reporter describes a leak.', recommendations: ['Inspect tap'], limitations: ['No photo supplied'] };
+const summary = { descriptionSummary: 'Reported leak.', audioSummary: null };
 
 test('durable queue claims, retries, lease recovery and public result serialization', async () => {
   const prisma = new PrismaClient({ datasources: { db: { url: testUrl } } });

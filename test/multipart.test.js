@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { IssueStorage } from '../src/issue-storage.js';
 import { parseIssueMultipart } from '../src/multipart.js';
 
-const limits = { maxPhotos: 20, maxAudio: 10, maxPhotoBytes: 15 * 1024 * 1024, maxAudioBytes: 30 * 1024 * 1024, maxMetadataBytes: 128 * 1024, maxRequestBytes: 200 * 1024 * 1024 };
+const limits = { maxPhotos: 20, maxAudio: 10, maxPhotoBytes: 1.5 * 1024 * 1024, maxAudioBytes: 10 * 1024 * 1024, maxMetadataBytes: 128 * 1024, maxRequestBytes: 200 * 1024 * 1024 };
 
 test('streaming multipart parser stages a named file and bounded metadata', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nwash-parser-'));

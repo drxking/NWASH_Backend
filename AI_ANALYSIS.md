@@ -1,6 +1,6 @@
 # Tap condition analysis
 
-The backend analyzes each issue's photos, transcribes audio notes, and creates independent written-description and audio summaries, plus a combined summary and recommendations. Owners receive results through the existing issue API; admins see them in the record drawer. The mobile application must render the new `issue.analysis` field.
+The backend analyzes each issue's photos, transcribes audio notes, and creates independent short written-description and audio summaries. Owners receive results through the existing issue API; admins see them in the record drawer. The mobile application must render the `issue.analysis` field.
 
 ## Setup
 
@@ -10,7 +10,7 @@ The backend analyzes each issue's photos, transcribes audio notes, and creates i
 
 **Enabling AI also processes existing records.** The migration queues all existing issues. Each photo, audio note and combined assessment can incur provider charges. Without `AI_ENABLED=true`, queued records remain pending and no provider calls run.
 
-`AI_TIMEOUT_MS` (120000) bounds each provider request. `AI_POLL_MS` (5000) controls polling. `AI_MAX_ATTEMPTS` (3) bounds attempts. Each API process handles one record at a time. PostgreSQL atomic claims and renewable leases recover interrupted jobs. Temporary network/provider errors and invalid/incomplete output retry with exponential delays capped at five minutes. Saved photo findings/transcripts are reused when retrying with the same models. A crash before progress is saved can cause a repeated provider call.
+`AI_TIMEOUT_MS` (120000) bounds each provider request. `AI_POLL_MS` (5000) controls polling. `AI_MAX_ATTEMPTS` (3) bounds attempts. Each API process handles one record at a time. PostgreSQL atomic claims and renewable leases recover interrupted jobs. Temporary network/provider errors and invalid/incomplete output retry with exponential delays capped at five minutes. Saved photo findings are reused when retrying with the same models. A crash before progress is saved can cause a repeated provider call.
 
 ## API result
 
@@ -23,38 +23,31 @@ The backend analyzes each issue's photos, transcribes audio notes, and creates i
     "error": null,
     "analyzedAt": "2026-12-06T12:00:00.000Z",
     "result": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "model": "gpt-5-nano",
       "transcriptionModel": "gpt-transcribe",
       "descriptionSummary": "The submitter reports a broken handle.",
       "audioSummary": "The speaker reports intermittent supply.",
-      "overallSummary": "A photo shows corrosion; the submitter also reports damage and supply interruptions.",
       "photos": [{
         "attachmentId": "server-photo-uuid",
-        "tapVisible": true,
-        "tapCondition": { "status": "poor", "observations": ["Visible corrosion"] },
-        "sanitaryCondition": { "status": "needs_attention", "observations": ["Standing water near the base"] },
-        "limitations": ["Flow cannot be determined from a still image."]
+        "tapCondition": { "status": "poor" },
+        "sanitaryCondition": { "status": "fair" }
       }],
-      "transcripts": [{ "attachmentId": "server-audio-uuid", "text": "Original-language transcript" }],
-      "recommendations": ["Inspect the handle and drainage."],
-      "limitations": ["Water quality has not been tested."],
-      "errors": [],
-      "waterSafety": "Not determined. Visual observations and reports cannot establish drinking-water safety."
+      "errors": []
     }
   }
 }
 ```
 
-States: `pending`, `processing`, `completed`, `partial` (some evidence failed), and `failed` (provider/configuration failure or exhausted retries). `result` starts as null. Intermediate/failed results may contain photos/transcripts while summaries remain null. `analyzedAt` records the latest finished assessment and can refer to the previous partial result during retry. Safe error codes appear in `analysis.error` or attachment-linked `result.errors`; provider response bodies are not stored or logged.
+States: `pending`, `processing`, `completed`, `partial` (some evidence failed), and `failed` (provider/configuration failure or exhausted retries). `result` starts as null. Intermediate/failed results may contain photo ratings while summaries remain null. `analyzedAt` records the latest finished assessment and can refer to the previous partial result during retry. Safe error codes appear in `analysis.error` or attachment-linked `result.errors`; provider response bodies are not stored or logged.
 
-`descriptionSummary` uses only the written description; `audioSummary` uses only successful transcripts. Absent/blank sources yield null. Transcripts retain their original language; summaries are requested in English. Photo conditions are `good`, `needs_attention`, `poor`, or `unknown`. No visible tap forces an unknown tap condition. Photos may show different taps, so retain their individual attachment ids and findings.
+`descriptionSummary` uses only the written description; `audioSummary` uses only successful transcripts. Absent/blank sources yield null. Each summary is limited to 1–3 lines and 50 words and is always written in English, translating Nepali or other source languages. Photos are resized/compressed to at most 300 KB before vision analysis. Photo conditions use five stages: `excellent`, `good`, `fair`, `poor`, or `critical`, with `unknown` when evidence is insufficient. Photos may show different taps, so retain their individual attachment ids and ratings.
 
 Admins use **Refresh results** to check progress and **Retry analysis** to queue failed/partial assessments. The retry endpoint is `POST /admin/api/records/:id/analysis/retry`, with same-origin JSON and the existing admin cookie. It returns 202, rejects other states with 409, returns 503 when AI is disabled, and allows ten requests per admin per minute. Mobile users cannot trigger paid reanalysis. Upload replays do not create another job.
 
 ## Media and interpretation
 
-JPEG/PNG files are sent as private base64 inputs. HEIC/HEIF files are converted in memory to JPEG; originals remain intact. Conversion errors produce `IMAGE_CONVERSION_FAILED`. AAC/M4A audio is transcribed in its original language. Files above the provider's 25 MB limit remain uploaded but produce `AUDIO_TOO_LARGE_FOR_TRANSCRIPTION` and a partial assessment. Automatic audio splitting/compression is not included; record shorter notes to stay within this limit.
+Uploaded photos are limited to 1.5 MB. JPEG/PNG/HEIC/HEIF files are resized and JPEG-compressed in memory to at most 300 KB before being sent as private base64 inputs; originals remain intact. Conversion/compression errors produce `IMAGE_CONVERSION_FAILED` or `IMAGE_COMPRESSION_FAILED`. Uploaded AAC/M4A audio is limited to 10 MB and transcribed in its original language. Automatic audio splitting/compression is not included; record shorter notes to stay within this limit.
 
 Prompts treat text, speech and image text as untrusted evidence. They attribute reported claims, retain contradictions and acknowledge missing evidence. AI observations require human review. Photos cannot establish water potability, pathogens, chemical contamination or internal pipe condition; field inspection and laboratory testing are required.
 

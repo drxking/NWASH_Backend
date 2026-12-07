@@ -52,8 +52,8 @@ export function loadConfig(env = process.env) {
     uploadWindowMs: 60 * 60 * 1000,
     maxPhotos: positive('MAX_PHOTOS', 20),
     maxAudio: positive('MAX_AUDIO', 10),
-    maxPhotoBytes: positive('MAX_PHOTO_BYTES', 15 * 1024 * 1024),
-    maxAudioBytes: positive('MAX_AUDIO_BYTES', 30 * 1024 * 1024),
+    maxPhotoBytes: positive('MAX_PHOTO_BYTES', 1.5 * 1024 * 1024),
+    maxAudioBytes: positive('MAX_AUDIO_BYTES', 10 * 1024 * 1024),
     maxRequestBytes: positive('MAX_REQUEST_BYTES', 200 * 1024 * 1024),
     maxMetadataBytes: positive('MAX_METADATA_BYTES', 128 * 1024),
   };
