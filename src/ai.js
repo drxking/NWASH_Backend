@@ -10,9 +10,19 @@ const condition = object({ status: { type: 'string', enum: ['excellent', 'good',
 const aiImageMaxBytes = 300 * 1024;
 const aiAudioMaxBytes = 10 * 1024 * 1024;
 export const photoSchema = object({ tapCondition: condition, sanitaryCondition: condition });
+export const fieldNames = [
+  'tapNumber', 'ownerName', 'contactNumber', 'wardNumber', 'tapType',
+  'meteredConnection', 'householdsServed', 'householdsWithToilet',
+  'malePopulation', 'femalePopulation', 'flowCondition', 'supplyHours',
+  'waterTankAvailable', 'tapWaterQuality', 'earthquakeEffect',
+  'complaintsThisYear', 'leakagesThisYear', 'remarks',
+  'tapCondition', 'sanitaryCondition',
+];
+const reportedFields = object(Object.fromEntries(fieldNames.map(name => [name, { type: ['string', 'null'] }])));
 export const summarySchema = object({
   descriptionSummary: { type: ['string', 'null'] },
   audioSummary: { type: ['string', 'null'] },
+  fields: reportedFields,
 });
 const ajv = new Ajv({ strict: false });
 const validators = new Map([[photoSchema, ajv.compile(photoSchema)], [summarySchema, ajv.compile(summarySchema)]]);
@@ -115,7 +125,7 @@ export function createAiClient(config, { fetchImpl = fetch, signal } = {}) {
     },
     async summarize(evidence) {
       return structured([{ type: 'input_text', text: JSON.stringify(evidence) }], summarySchema,
-        'Create only two short summaries: descriptionSummary from description, and audioSummary from transcripts. Return null for each absent/blank source. Each summary must be 1 to 3 short lines and no more than 50 words. Always write both summaries in clear English, translating Nepali or any other source language into English. Do not include photo findings, recommendations, limitations, safety claims, or transcripts in either summary.');
+        `Create descriptionSummary only from description and audioSummary only from transcripts; use null for blank sources. Each summary must be 1 to 3 short lines and no more than 50 words, in English. Extract fields only from explicit claims in description or transcripts, translating to English. Return null for every field not explicitly stated or contradicted by the sources. Never infer a field from photos, photo ratings, metadata, account identity, or another field. Preserve reported numbers, names and units exactly. Tap and sanitary conditions in fields are reported claims only; visual ratings are resolved separately. Return every fields key exactly once: ${fieldNames.join(', ')}.`);
     },
   };
 }
@@ -124,10 +134,10 @@ export async function analyzeIssue(issue, storage, client, config, onProgress = 
   const photos = [];
   const transcripts = [];
   const errors = [];
-  const previous = issue.analysisResult?.schemaVersion === 2 && issue.analysisResult.model === config.aiModel && issue.analysisResult.transcriptionModel === config.aiTranscriptionModel ? issue.analysisResult : null;
+  const previous = [2, 3].includes(issue.analysisResult?.schemaVersion) && issue.analysisResult.model === config.aiModel && issue.analysisResult.transcriptionModel === config.aiTranscriptionModel ? issue.analysisResult : null;
   const result = {
-    schemaVersion: 2, model: config.aiModel, transcriptionModel: config.aiTranscriptionModel,
-    descriptionSummary: null, audioSummary: null, photos, errors,
+    schemaVersion: 3, model: config.aiModel, transcriptionModel: config.aiTranscriptionModel,
+    descriptionSummary: null, audioSummary: null, fields: null, photos, errors,
   };
   for (const attachment of issue.attachments) {
     try {
@@ -146,15 +156,25 @@ export async function analyzeIssue(issue, storage, client, config, onProgress = 
     }
     await onProgress(result);
   }
-  const evidence = { description: issue.description, photos, transcripts, errors };
-  const usable = issue.description.trim() || photos.length || transcripts.some(item => item.text.trim());
+  // Keep visual findings out of the report extraction request. Photo conditions
+  // are merged below, after the text/audio fields have been extracted.
+  const evidence = { description: issue.description, transcripts };
+  const usable = issue.description.trim() || transcripts.some(item => item.text.trim());
   const summary = usable ? await client.summarize(evidence) : {
-    descriptionSummary: null, audioSummary: null,
+    descriptionSummary: null, audioSummary: null, fields: Object.fromEntries(fieldNames.map(name => [name, null])),
   };
   // Absent sources can never acquire a fabricated summary.
   if (!issue.description.trim()) summary.descriptionSummary = null;
   if (!transcripts.some(item => item.text.trim())) summary.audioSummary = null;
   summary.descriptionSummary = limitSummary(summary.descriptionSummary);
   summary.audioSummary = limitSummary(summary.audioSummary);
-  return { ...result, ...summary };
+  const fields = Object.fromEntries(fieldNames.map(name => [name, summary.fields?.[name]?.trim() || null]));
+  for (const name of ['tapCondition', 'sanitaryCondition']) {
+    const visible = photos.map((photo, index) => ({ index, status: photo[name]?.status }))
+      .filter(item => item.status && item.status !== 'unknown');
+    if (visible.length) fields[name] = visible.length === 1 || visible.every(item => item.status === visible[0].status)
+      ? visible[0].status : visible.map(item => `Photo ${item.index + 1}: ${item.status}`).join('; ');
+  }
+  return { ...result, ...summary, fields, coordinates: issue.locationStatus === 'captured' && Number.isFinite(issue.latitude) && Number.isFinite(issue.longitude)
+    ? { latitude: issue.latitude, longitude: issue.longitude } : null };
 }

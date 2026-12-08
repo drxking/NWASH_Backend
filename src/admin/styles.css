@@ -1044,19 +1044,18 @@ tbody tr:hover {
   margin-bottom: 8px;
 }
 .ai-section {
-  border-top: 0;
-  background: #17384b;
-  border-radius: 18px;
-  padding: 27px;
-  color: #dcebf0;
-  box-shadow: 0 12px 25px #17384b1c;
+  background: #fff;
+  border: 1px solid #dfe8ee;
+  border-radius: 10px;
+  padding: 24px;
+  color: #24364b;
 }
 .ai-section h3,
 .ai-section .section-kicker {
-  color: #fff;
+  color: #203f55;
 }
 .ai-section .section-kicker {
-  color: #8dd6c0;
+  color: #7596a1;
 }
 .analysis-status {
   border: 1px solid #ffffff40;
@@ -1069,16 +1068,32 @@ tbody tr:hover {
   text-transform: uppercase;
 }
 .analysis-error {
-  color: #ffc6a8;
+  color: #9a4438;
   font-size: 12px;
   margin: -5px 0 14px;
 }
 .ai-section .secondary {
-  background: #e5f5ee;
-  color: #174a4c;
-  border-color: transparent;
   margin: 0 7px 18px 0;
 }
+.ai-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.ai-table th,
+.ai-table td {
+  width: 50%;
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ai-table th { color: #405567; }
+.ai-table td { color: #182c3d; }
+.ai-table .ai-missing { color: #81909b; }
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1144,12 +1159,12 @@ tbody tr:hover {
 .rating-poor, .rating-critical { color: #ffb5a5; }
 .rating-unknown { color: #c4d2d7; }
 .ai-section h4 {
-  color: #dcebf0;
+  color: #405567;
   font-size: 12px;
   margin: 20px 0 8px;
 }
 .ai-section ul {
-  color: #b5d0d6;
+  color: #667a88;
   font-size: 12px;
   margin: 0;
   padding-left: 18px;

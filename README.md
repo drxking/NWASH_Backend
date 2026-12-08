@@ -55,17 +55,37 @@ Before each update, stop API writes and take a coordinated backup of PostgreSQL 
 
 ## Local development
 
-Use the development override for source mounts, Node watch mode, insecure local admin cookies, and a loopback PostgreSQL port:
+Use the development override for Compose Watch, insecure local admin cookies, and a loopback PostgreSQL port. Keep the command running in a terminal:
 
 For the local development examples below, set `API_PORT=8000` in your local `.env`. Keep `API_PORT=8001` on the VPS.
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml up --build -d
+docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
 ```
 
-Use both `-f` arguments for subsequent development Compose commands. After a dependency change, add `--renew-anon-volumes` to the command above. For phone access, set `API_BIND_IP` to the computer's Wi-Fi IPv4 address and recreate the API container. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use `TRUST_PROXY_HOPS=0` for direct access.
+Compose Watch syncs changes in `src`, `prisma`, and `scripts` into the API container and restarts it. Each restart regenerates the Prisma client and applies committed migrations before serving requests. Changes to `package.json`, `package-lock.json`, or `Dockerfile` rebuild the image. Admin HTML/CSS changes are served after a browser refresh. The watcher runs only while the command above is active; production `docker compose up` does not watch files. Use both `-f` arguments for subsequent development Compose commands. For phone access, set `API_BIND_IP` to the computer's Wi-Fi IPv4 address and recreate the API container. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use `TRUST_PROXY_HOPS=0` for direct access.
 
-To run Node outside Docker, start the databases with `docker compose -f compose.yaml -f compose.dev.yaml up -d postgres postgres_test`. Set matching passwords in the host `DATABASE_URL` and `TEST_DATABASE_URL`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm start`.
+### Prisma migrations
+
+Committed migrations are applied automatically when the API starts. To check their state in development, run:
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml exec api npx prisma migrate status
+```
+
+When you change `prisma/schema.prisma`, create a **new migration in the repository** from the host. Stop the watch command first, keep PostgreSQL running, and use the host `DATABASE_URL` from `.env` (port 5432):
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
+npm ci
+npx prisma migrate dev --name describe_your_change
+npm run db:generate
+docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
+```
+
+`migrate dev` creates a SQL file under `prisma/migrations` and applies it to the development database. Commit that file with the schema change. To apply already committed migrations without starting the API, run `docker compose -f compose.yaml -f compose.dev.yaml run --rm api npm run db:migrate` after rebuilding the image. On a VPS, `docker compose up --build -d` runs `prisma migrate deploy` automatically; use `docker compose run --rm api npm run db:migrate` if you need to apply them manually. Use `migrate dev` only against a development database, never production. Keep database backups before production migrations.
+
+To run Node outside Docker, start the databases with `docker compose -f compose.yaml -f compose.dev.yaml up -d postgres postgres_test`. Set matching passwords in the host `DATABASE_URL` and `TEST_DATABASE_URL`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm run dev`.
 
 Phone signup and login use phone number + Android ID/iOS IDFV directly, without OTP or a device credential. See [phone contracts and rollout](docs/PHONE_AUTH.md) for endpoints, setup and limitations.
 

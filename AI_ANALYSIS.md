@@ -23,11 +23,34 @@ The backend analyzes each issue's photos, transcribes audio notes, and creates i
     "error": null,
     "analyzedAt": "2026-12-06T12:00:00.000Z",
     "result": {
-      "schemaVersion": 2,
+      "schemaVersion": 3,
       "model": "gpt-5-nano",
       "transcriptionModel": "gpt-transcribe",
       "descriptionSummary": "The submitter reports a broken handle.",
       "audioSummary": "The speaker reports intermittent supply.",
+      "fields": {
+        "tapNumber": "1",
+        "ownerName": null,
+        "contactNumber": null,
+        "wardNumber": "4",
+        "tapType": "Yard",
+        "meteredConnection": null,
+        "householdsServed": null,
+        "householdsWithToilet": null,
+        "malePopulation": null,
+        "femalePopulation": null,
+        "flowCondition": null,
+        "supplyHours": null,
+        "waterTankAvailable": null,
+        "tapWaterQuality": null,
+        "earthquakeEffect": null,
+        "complaintsThisYear": null,
+        "leakagesThisYear": null,
+        "remarks": null,
+        "tapCondition": "poor",
+        "sanitaryCondition": "fair"
+      },
+      "coordinates": { "latitude": 27.7169995, "longitude": 87.3795675 },
       "photos": [{
         "attachmentId": "server-photo-uuid",
         "tapCondition": { "status": "poor" },
@@ -42,6 +65,10 @@ The backend analyzes each issue's photos, transcribes audio notes, and creates i
 States: `pending`, `processing`, `completed`, `partial` (some evidence failed), and `failed` (provider/configuration failure or exhausted retries). `result` starts as null. Intermediate/failed results may contain photo ratings while summaries remain null. `analyzedAt` records the latest finished assessment and can refer to the previous partial result during retry. Safe error codes appear in `analysis.error` or attachment-linked `result.errors`; provider response bodies are not stored or logged.
 
 `descriptionSummary` uses only the written description; `audioSummary` uses only successful transcripts. Absent/blank sources yield null. Each summary is limited to 1–3 lines and 50 words and is always written in English, translating Nepali or other source languages. Photos are resized/compressed to at most 300 KB before vision analysis. Photo conditions use five stages: `excellent`, `good`, `fair`, `poor`, or `critical`, with `unknown` when evidence is insufficient. Photos may show different taps, so retain their individual attachment ids and ratings.
+
+`fields` contains the report details shown in the admin table. Every key is present, and missing or conflicting claims are `null` (displayed as **Not found**). These values come only from explicit written or transcribed statements. `tapCondition` and `sanitaryCondition` use a usable photo rating first; if photos do not establish a condition, they use an explicitly reported condition from text or audio. When photo ratings disagree, the result lists them by photo. `coordinates` comes only from the captured location field, never from text, audio, or images. The table reads the original issue location directly. Account profile details and upload timestamps do not fill missing report fields.
+
+The new migration queues completed and partial v2 analyses for field extraction. Matching photo findings are reused, but the structured text/audio request is run again when AI is enabled.
 
 Admins use **Refresh results** to check progress and **Retry analysis** to queue failed/partial assessments. The retry endpoint is `POST /admin/api/records/:id/analysis/retry`, with same-origin JSON and the existing admin cookie. It returns 202, rejects other states with 409, returns 503 when AI is disabled, and allows ten requests per admin per minute. Mobile users cannot trigger paid reanalysis. Upload replays do not create another job.
 

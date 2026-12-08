@@ -311,16 +311,41 @@ function analysisDetail(record) {
   const analysis = record.analysis;
   if (!analysis) return '';
   const result = analysis.result;
-  const paragraph = (label, value) => `<h4>${escape(label)}</h4><p class="description">${escape(value || 'Not available.')}</p>`;
   const list = (items) => items?.length ? `<ul>${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>` : '';
-  const rating = (label, value) => `<div class="rating-card"><span class="rating-label">${escape(label)}</span><strong class="rating-value rating-${escape(value)}">${escape(value)}</strong></div>`;
+  const labels = [
+    ['tapNumber', 'Tap No'], ['ownerName', 'Owner/Representative Name'],
+    ['contactNumber', 'Contact Number'], ['wardNumber', 'Ward No'], ['coordinates', 'Lat/Lon'],
+    ['tapType', 'Tap Type'], ['meteredConnection', 'Metered Connection'],
+    ['householdsServed', 'No of HH Served'], ['householdsWithToilet', 'No of Households having Toilet'],
+    ['malePopulation', 'Male Population'], ['femalePopulation', 'Female Population'],
+    ['tapCondition', 'Tap Condition'], ['sanitaryCondition', 'Sanitary Condition'],
+    ['flowCondition', 'Flow Condition'], ['supplyHours', 'Supply Hours'],
+    ['waterTankAvailable', 'Water tank available for 24 hours'], ['tapWaterQuality', 'Tap Water Quality'],
+    ['earthquakeEffect', 'Earthquake Effect'], ['complaintsThisYear', 'Complaints Logged this Year'],
+    ['leakagesThisYear', 'Leakages Observed this Year'], ['remarks', 'Remarks'],
+  ];
+  const photoCondition = name => {
+    const values = (result?.photos || []).map((photo, index) => ({ index, status: photo[name]?.status }))
+      .filter(item => item.status && item.status !== 'unknown');
+    if (!values.length) return null;
+    return values.length === 1 || values.every(item => item.status === values[0].status)
+      ? values[0].status : values.map(item => `Photo ${item.index + 1}: ${item.status}`).join('; ');
+  };
+  const value = key => {
+    if (key === 'coordinates') return record.location ? `${record.location.latitude}, ${record.location.longitude}` : null;
+    if (key === 'tapCondition' || key === 'sanitaryCondition') return photoCondition(key) || result?.fields?.[key];
+    return result?.fields?.[key];
+  };
+  const table = `<table class="ai-table"><tbody>${labels.map(([key, label]) => {
+    const found = value(key);
+    return `<tr><th scope="row">${escape(label)}</th><td class="${found == null || found === '' ? 'ai-missing' : ''}">${escape(found == null || found === '' ? 'Not found' : found)}</td></tr>`;
+  }).join('')}</tbody></table>`;
   return `<section class="detail-section ai-section"><div class="section-heading"><div><span class="section-kicker">Automated review</span><h3>AI assessment</h3></div><span class="analysis-status status-${escape(analysis.status)}">${escape(analysis.status)}</span></div>
     ${analysis.error ? `<p class="analysis-error">${escape(analysis.error)}</p>` : ''}
     <button class="secondary" id="refresh-analysis">Refresh results</button>
     ${['failed', 'partial'].includes(analysis.status) ? '<button class="secondary" id="retry-analysis">Retry analysis</button>' : ''}
-    ${result ? `<div class="summary-grid">${result.descriptionSummary ? `<div class="summary-card"><span class="section-kicker">Written report</span><p>${escape(result.descriptionSummary)}</p></div>` : ''}${result.audioSummary ? `<div class="summary-card"><span class="section-kicker">Audio note</span><p>${escape(result.audioSummary)}</p></div>` : ''}</div>
-    ${result.photos?.length ? `<div class="assessment-list">${result.photos.map((photo, index) => `<div class="assessment-row"><span class="assessment-photo">Photo ${index + 1}</span><div class="rating-grid">${rating('Tap condition', photo.tapCondition.status)}${rating('Sanitary condition', photo.sanitaryCondition.status)}</div></div>`).join('')}</div>` : ''}
-    ${result.errors?.length ? `<h4>Evidence processing errors</h4>${list(result.errors.map(error => `${error.attachmentId}: ${error.code}`))}` : ''}` : '<p class="muted">Results will appear after background processing. Refresh to check progress.</p>'}</section>`;
+    ${result ? table : '<p class="muted">Results will appear after background processing. Refresh to check progress.</p>'}
+    ${result?.errors?.length ? `<h4>Evidence processing errors</h4>${list(result.errors.map(error => `${error.attachmentId}: ${error.code}`))}` : ''}</section>`;
 }
 function renderDetail(record) {
   const photos = record.attachments.filter((item) => item.kind === 'photo');
