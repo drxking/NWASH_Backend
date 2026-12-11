@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#142b42" />
-    <title>NWASH · Record workspace</title>
-    <link rel="icon" href="/admin/assets/mark.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#151719" />
+    <title>WASH · Record workspace</title>
     <link rel="stylesheet" href="/admin/assets/styles.css" />
+    <link rel="stylesheet" href="/admin/assets/theme.css" />
     <script src="/admin/assets/app.js" defer></script>
   </head>
   <body>
@@ -77,21 +77,19 @@
           <circle cx="9" cy="7" r="3" />
           <circle cx="15" cy="17" r="3" />
         </symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+        </symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24">
+          <path d="M20.2 15.8A8.8 8.8 0 0 1 8.2 3.8 8.8 8.8 0 1 0 20.2 15.8Z" />
+        </symbol>
       </defs>
     </svg>
     <div id="boot" class="boot" role="status">Opening your workspace…</div>
     <section id="login" class="login-layout" hidden>
       <div class="login-story">
-        <a class="brand" href="/admin/"
-          ><img
-            src="/admin/assets/mark.svg"
-            alt=""
-            width="38"
-            height="42"
-          /><span
-            >nwash<span class="brand-caption">Field intelligence</span></span
-          ></a
-        >
+        <a class="brand" href="/admin/">WASH</a>
         <div class="story-copy">
           <div class="story-line"></div>
           <p class="small-label">The field, in focus.</p>
@@ -113,7 +111,7 @@
           </div>
         </div>
         <div class="story-footer">
-          NWASH Administration <span>Private workspace</span>
+          WASH Administration <span>Private workspace</span>
         </div>
         <div class="water-lines" aria-hidden="true"></div>
       </div>
@@ -168,37 +166,13 @@
     </section>
     <div id="workspace" class="workspace" hidden>
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/admin/"
-          ><img
-            src="/admin/assets/mark.svg"
-            alt=""
-            width="35"
-            height="40"
-          /><span
-            >nwash<span class="brand-caption">Field intelligence</span></span
-          ></a
-        >
+        <a class="brand" href="/admin/">WASH</a>
         <div class="workspace-label">
           Workspace <span class="workspace-tag">Admin</span>
         </div>
         <nav aria-label="Workspace navigation">
-          <button class="nav-item active" data-nav="all">
-            <svg class="icon"><use href="#i-grid" /></svg>All records<span
-              id="nav-count"
-              class="nav-count"
-              >—</span
-            >
-          </button>
-          <button class="nav-item" data-nav="photo">
-            <svg class="icon"><use href="#i-photo" /></svg>Photo records
-          </button>
-          <button class="nav-item" data-nav="audio">
-            <svg class="icon"><use href="#i-audio" /></svg>Audio records
-          </button>
-          <button class="nav-item" data-nav="located">
-            <svg class="icon"><use href="#i-pin" /></svg>With location
-          </button>
-          <button class="nav-item" id="users-nav"><svg class="icon"><use href="#i-shield" /></svg>Users</button>
+          <button class="nav-item active" data-nav="all" aria-current="page">Records</button>
+          <button class="nav-item" id="users-nav">Users</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="workspace-info">
@@ -227,6 +201,10 @@
             ><strong id="view-name">Records</strong>
           </div>
           <div class="account">
+            <button id="theme-toggle" class="icon-button theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
+              <svg class="icon theme-sun"><use href="#i-sun" /></svg>
+              <svg class="icon theme-moon"><use href="#i-moon" /></svg>
+            </button>
             <div class="account-copy">
               <strong id="account-name">Administrator</strong
               ><span>Superadmin</span>
@@ -409,9 +387,15 @@
           </div>
           <section id="users-view" hidden aria-labelledby="users-title">
             <div class="page-heading"><div><h1 id="users-title">Users</h1><p>Review field contributors and manage permission to upload records.</p></div><button class="secondary" id="users-refresh">Refresh users</button></div>
-            <section class="records-panel">
-              <div class="panel-heading"><div><h2>Upload approval</h2><p>Pending and rejected users can sign in. Only approved users can upload.</p></div></div>
-              <div class="user-filters"><label for="users-status">Approval status</label><select id="users-status"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="">All users</option></select></div>
+            <section class="users-overview" aria-label="User overview and approval filters">
+              <button class="user-metric" data-user-status="" aria-pressed="false"><span>All users</span><strong id="users-total">—</strong><small>Every account</small><span class="user-meter"><span></span></span></button>
+              <button class="user-metric active" data-user-status="pending" aria-pressed="true"><span>Pending review</span><strong id="users-pending">—</strong><small>Awaiting a decision</small><span class="user-meter"><span></span></span></button>
+              <button class="user-metric" data-user-status="approved" aria-pressed="false"><span>Approved</span><strong id="users-approved">—</strong><small>Can upload records</small><span class="user-meter"><span></span></span></button>
+              <button class="user-metric" data-user-status="rejected" aria-pressed="false"><span>Rejected</span><strong id="users-rejected">—</strong><small>Upload access denied</small><span class="user-meter"><span></span></span></button>
+            </section>
+            <section class="records-panel users-panel" aria-labelledby="contributors-title">
+              <div class="panel-heading"><div><h2 id="contributors-title">Contributors <span id="users-result-count" class="count-pill">—</span></h2><p>Contact details, activity, and access for each person.</p></div><span class="receipt-note"><span class="status-dot"></span>Newest accounts first</span></div>
+              <div class="user-list-header" aria-hidden="true"><span>Contributor</span><span>Activity</span><span>Approval</span><span></span></div>
               <p id="users-message" class="user-message" role="status" aria-live="polite"></p>
               <div id="users-list" class="users-list"></div>
               <div class="pagination"><span id="users-page-label"></span><div><button class="pagination-button" id="users-previous">Previous</button><button class="pagination-button" id="users-next">Next</button></div></div>
@@ -428,7 +412,7 @@
           </dialog>
           <footer class="main-footer">
             <span
-              >NWASH <span class="footer-divider">/</span> Field
+              >WASH <span class="footer-divider">/</span> Field
               intelligence</span
             ><span
               ><svg class="icon"><use href="#i-shield" /></svg>Private records.

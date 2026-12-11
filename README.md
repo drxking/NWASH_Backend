@@ -4,7 +4,7 @@ JavaScript, Node.js 24 LTS, Express, PostgreSQL, Prisma, and Argon2id. Authentic
 
 ## Deploy to a VPS
 
-Install Docker Engine and the Docker Compose v2 plugin on the VPS, then clone this repository. Keep the checkout in the same directory on later deployments so Compose keeps using the same named volumes. `compose.yaml` is the production configuration and is automatically selected by `docker compose`.
+Install Docker Engine and the Docker Compose v2 plugin on the VPS, then clone this repository. Keep the checkout in the same directory on later deployments so Compose keeps using the same named volumes. `docker-compose.yaml` is the production configuration and is automatically selected by `docker compose`.
 
 Copy `.env.example` to `.env` and run `chmod 600 .env`. Set `POSTGRES_PASSWORD` and `JWT_SECRET` to separate random values generated with `openssl rand -hex 32`. Keep `POSTGRES_USER` and `POSTGRES_DB` URL-safe as well. Compose constructs the database URL automatically; `DATABASE_URL` and `TEST_DATABASE_URL` in the example are for running Node directly on the host. Never commit `.env`.
 
@@ -19,7 +19,7 @@ curl http://127.0.0.1:8001/api/v1/health
 curl http://127.0.0.1:8001/api/v1/ready
 ```
 
-Compose waits for PostgreSQL, then applies committed Prisma migrations before starting the API. The image contains the application and generated Prisma client, runs as the unprivileged Node user, and retains the Prisma CLI for migrations. Source code and host dependencies are not mounted in production. Both services restart automatically after failure or a VPS reboot; logs rotate. Health checks report readiness, but an unhealthy status alone does not restart a running container. The test database starts only when explicitly requested.
+Compose waits for PostgreSQL, then generates the Prisma client and applies committed migrations before starting the API. The image contains the dependencies and runs as the unprivileged Node user. `src`, `prisma`, and `scripts` are mounted read-only from the checkout, while host dependencies are not mounted. Admin HTML/CSS/JS changes are served after a browser refresh; after backend or Prisma changes, run `docker compose restart api` to load the new code and apply migrations without rebuilding. Both services restart automatically after failure or a VPS reboot; logs rotate. Health checks report readiness, but an unhealthy status alone does not restart a running container. The test database starts only when explicitly requested.
 
 PostgreSQL has no published host port. Database files and private issue uploads use the `postgres_data` and `issue_uploads` named volumes. For an existing deployment, back up both before upgrading and retain the existing Compose project name (the directory name by default). Existing upload volumes must be writable by UID/GID 1000, the image's Node user; older root-owned volumes may need a one-time ownership adjustment before deploying. Do not use `docker compose down -v` on a deployment whose data you need. Changing `POSTGRES_PASSWORD` in `.env` does not change an already initialized database password; rotate it inside PostgreSQL as well.
 
@@ -47,45 +47,45 @@ location / {
 
 Verify `https://YOUR_API_DOMAIN/api/v1/ready` and open `https://YOUR_API_DOMAIN/admin/`. Production admin cookies require HTTPS by default. The local HTTP health endpoints remain available for diagnostics. TLS is configured on the VPS, outside this Compose stack.
 
-For temporary access over plain HTTP, explicitly set `ADMIN_COOKIE_SECURE=false` in the VPS `.env`, rebuild/recreate with `docker compose up --build -d api`, and log in again. This sends admin credentials and session cookies without encryption; restore `ADMIN_COOKIE_SECURE=true` when HTTPS is configured. For direct access without a reverse proxy, use `TRUST_PROXY_HOPS=0`. If publishing directly to the VPS IP, `API_BIND_IP` must be that interface's IP or `0.0.0.0`; keep loopback when using the host proxy.
+For temporary access over plain HTTP, explicitly set `ADMIN_COOKIE_SECURE=false` in the VPS `.env`, recreate with `docker compose up -d --force-recreate api`, and log in again. This sends admin credentials and session cookies without encryption; restore `ADMIN_COOKIE_SECURE=true` when HTTPS is configured. For direct access without a reverse proxy, use `TRUST_PROXY_HOPS=0`. If publishing directly to the VPS IP, `API_BIND_IP` must be that interface's IP or `0.0.0.0`; keep loopback when using the host proxy.
 
 ### Updates and backups
 
-Before each update, stop API writes and take a coordinated backup of PostgreSQL and the upload volume. Store backups off the VPS and test restoration. With API writers stopped, a database dump can be taken using `docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > database.dump`; also archive the `issue_uploads` volume at the same point. Then deploy the updated checkout with `docker compose up --build -d` and check readiness and logs. Migrations run on each API container start; a failed migration prevents the API from serving. To apply migrations manually, use `docker compose run --rm api npm run db:migrate`. Schema changes can require restoring the backup when rolling back application code.
+Before each update, stop API writes and take a coordinated backup of PostgreSQL and the upload volume. Store backups off the VPS and test restoration. With API writers stopped, a database dump can be taken using `docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > database.dump`; also archive the `issue_uploads` volume at the same point. For source-only updates, deploy the checkout and run `docker compose restart api`. If dependencies or the Dockerfile changed, run `docker compose up --build -d` instead. Check readiness and logs afterward. Migrations run on each API container start; a failed migration prevents the API from serving. To apply migrations manually, use `docker compose run --rm api npm run db:migrate`. Schema changes can require restoring the backup when rolling back application code.
 
 ## Local development
 
-Use the development override for Compose Watch, insecure local admin cookies, and a loopback PostgreSQL port. Keep the command running in a terminal:
+Use the development override for live source mounts, insecure local admin cookies, and a loopback PostgreSQL port. Keep the command running in a terminal:
 
 For the local development examples below, set `API_PORT=8000` in your local `.env`. Keep `API_PORT=8001` on the VPS.
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
 ```
 
-Compose Watch syncs changes in `src`, `prisma`, and `scripts` into the API container and restarts it. Each restart regenerates the Prisma client and applies committed migrations before serving requests. Changes to `package.json`, `package-lock.json`, or `Dockerfile` rebuild the image. Admin HTML/CSS changes are served after a browser refresh. The watcher runs only while the command above is active; production `docker compose up` does not watch files. Use both `-f` arguments for subsequent development Compose commands. For phone access, set `API_BIND_IP` to the computer's Wi-Fi IPv4 address and recreate the API container. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use `TRUST_PROXY_HOPS=0` for direct access.
+The base Compose file bind-mounts `src`, `prisma`, and `scripts`; the development override also mounts `test`. Node restarts automatically when backend source changes; admin HTML/CSS/JS changes are served after a browser refresh. You do not need to rebuild for those edits. Restart the API container after changing the Prisma schema or migrations so startup regenerates the client and applies migrations. Compose Watch rebuilds the image when `package.json`, `package-lock.json`, or `Dockerfile` changes. The `--watch` option is only needed for those automatic dependency rebuilds. Use both `-f` arguments for subsequent development Compose commands. For phone access, set `API_BIND_IP` to the computer's Wi-Fi IPv4 address and recreate the API container. USB development can use `adb reverse tcp:8000 tcp:8000` and localhost. Use `TRUST_PROXY_HOPS=0` for direct access.
 
 ### Prisma migrations
 
 Committed migrations are applied automatically when the API starts. To check their state in development, run:
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml exec api npx prisma migrate status
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml exec api npx prisma migrate status
 ```
 
 When you change `prisma/schema.prisma`, create a **new migration in the repository** from the host. Stop the watch command first, keep PostgreSQL running, and use the host `DATABASE_URL` from `.env` (port 5432):
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up -d postgres
 npm ci
 npx prisma migrate dev --name describe_your_change
 npm run db:generate
-docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up --watch
 ```
 
-`migrate dev` creates a SQL file under `prisma/migrations` and applies it to the development database. Commit that file with the schema change. To apply already committed migrations without starting the API, run `docker compose -f compose.yaml -f compose.dev.yaml run --rm api npm run db:migrate` after rebuilding the image. On a VPS, `docker compose up --build -d` runs `prisma migrate deploy` automatically; use `docker compose run --rm api npm run db:migrate` if you need to apply them manually. Use `migrate dev` only against a development database, never production. Keep database backups before production migrations.
+`migrate dev` creates a SQL file under `prisma/migrations` and applies it to the development database. Commit that file with the schema change. To apply already committed migrations without starting the API, run `docker compose -f docker-compose.yaml -f docker-compose.dev.yaml run --rm api npm run db:migrate`; the development bind mount makes the migration available without rebuilding. On a VPS, `docker compose up --build -d` runs `prisma migrate deploy` automatically; use `docker compose run --rm api npm run db:migrate` if you need to apply them manually. Use `migrate dev` only against a development database, never production. Keep database backups before production migrations.
 
-To run Node outside Docker, start the databases with `docker compose -f compose.yaml -f compose.dev.yaml up -d postgres postgres_test`. Set matching passwords in the host `DATABASE_URL` and `TEST_DATABASE_URL`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm run dev`.
+To run Node outside Docker, start the databases with `docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up -d postgres postgres_test`. Set matching passwords in the host `DATABASE_URL` and `TEST_DATABASE_URL`, then run `npm ci`, `npm run db:generate`, `npm run db:migrate`, and `npm run dev`.
 
 Phone signup and login use phone number + Android ID/iOS IDFV directly, without OTP or a device credential. See [phone contracts and rollout](docs/PHONE_AUTH.md) for endpoints, setup and limitations.
 
@@ -94,6 +94,12 @@ Phone signup and login use phone number + Android ID/iOS IDFV directly, without 
 `POST /api/v1/auth/signup` accepts `fullName`, `email`, and `password`. `POST /api/v1/auth/login` accepts `email` and `password`. Both return `{accessToken, tokenType:"Bearer", expiresIn:3600, user:{id,email,fullName}}`. `GET /api/v1/auth/me` requires `Authorization: Bearer <token>`. Auth responses are `Cache-Control: no-store`. Existing accounts may log in with their existing passwords even if those passwords do not meet current signup length rules. Unknown emails use dummy Argon2id verification.
 
 Errors use `{"error":{"code":"VALIDATION_ERROR","message":"Invalid request.","details":[]},"requestId":"uuid"}`. Codes are: `VALIDATION_ERROR` (400), `UNAUTHORIZED`/`INVALID_CREDENTIALS` (401), `NOT_FOUND` (404), `EMAIL_EXISTS`/`ISSUE_CONTENT_CONFLICT` (409), `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `RATE_LIMITED` (429, with `Retry-After`), `INTERNAL_ERROR` (500), and `SERVICE_UNAVAILABLE` (503). Invalid media ranges use 416 `RANGE_NOT_SATISFIABLE`. Server error logs contain request ids and safe error codes, not credentials or report contents. Rate limits use process memory, so run a shared limit store before scaling to multiple API processes.
+
+## Optional image optimization utility
+
+`src/image-optimization.js` exports `optimizeImage(bytes, options)` for a future caller to invoke. It accepts a nonempty image `Buffer` and returns JPEG `bytes`, `mimeType`, `width`, `height`, the original file's SHA-256 `checksum`, a 64-bit difference `perceptualHash`, and an advisory `roi` rectangle (`left`, `top`, `width`, `height`) in the oriented original image. The ROI uses local contrast and does not crop the output. It is a heuristic, not object detection.
+
+Options are `maxWidth` and `maxHeight` (default 2000), `maxBytes` (default 300 KiB), `quality` (default 82), `minQuality` (default 30), and `mimeType` for HEIC/HEIF conversion. Pass `cache: createImageOptimizationCache(maxEntries)` to reuse results by source checksum and settings within that cache instance. The cache is in memory and bounded by entry count; it does not persist across processes. Individual helpers `compressAndResizeImage`, `checksumImage`, `perceptualHash`, `hammingDistance`, and `detectImageRoi` are also exported. This utility is not connected to uploads or AI analysis yet.
 
 ## Issue upload contract
 
@@ -164,8 +170,8 @@ The first cleanup command is a dry run. Back up the database and upload volume t
 Run real PostgreSQL integration tests (the test database is separate and uses temporary storage):
 
 ```bash
-docker compose -f compose.yaml -f compose.dev.yaml up --build -d api postgres_test
-docker compose -f compose.yaml -f compose.dev.yaml exec api npm test
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up -d api postgres_test
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml exec api npm test
 ```
 
 `npm test` applies migrations to `TEST_DATABASE_URL` before running tests. Parser, metadata, and media checks can also run without PostgreSQL via `npm run test:unit`. The optional development seed is `npm run seed:dev` with `SEED_FULL_NAME`, `SEED_EMAIL`, and `SEED_PASSWORD` set in the environment. In Compose, pass them with `docker compose exec -e SEED_FULL_NAME='Name' -e SEED_EMAIL='email@example.com' -e SEED_PASSWORD='your-local-password' api npm run seed:dev`. It never overwrites existing accounts and refuses `NODE_ENV=production`. Older `reports` and `media` tables remain for data preservation, but their public routes are retired.

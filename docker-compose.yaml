@@ -18,7 +18,7 @@ services:
     cap_drop:
       - ALL
     working_dir: /app
-    command: ["sh", "-c", "npm run db:migrate && exec node src/server.js"]
+    command: ["sh", "-c", "npm run db:generate && npm run db:migrate && exec node src/server.js"]
     environment:
       HOST: 0.0.0.0
       PORT: 8000
@@ -52,6 +52,9 @@ services:
     ports:
       - "${API_BIND_IP:-127.0.0.1}:${API_PORT:-8001}:8000"
     volumes:
+      - ./src:/app/src:ro
+      - ./prisma:/app/prisma:ro
+      - ./scripts:/app/scripts:ro
       - type: volume
         source: issue_uploads
         target: /app/uploads

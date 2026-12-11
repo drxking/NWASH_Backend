@@ -21,9 +21,18 @@ export function normalizeDevice(value, config) {
     identifierHmac: createHmac('sha256', config.deviceHmacSecret).update(`${value.platform}:${value.identifierType}:${id}`).digest('hex') };
 }
 export const publicUser = u => ({ approvalStatus: u.approvalStatus, ...(u.phoneNumber ? { id: u.id, fullName: u.fullName, phoneNumber: u.phoneNumber, address: u.address } : { id: u.id, email: u.email, fullName: u.fullName }) });
-export async function createSession(db, user, config, deviceId = null) {
+export async function createSession(db, user, config, deviceId = null, recordLogin = true) {
   const refreshToken = random();
-  const row = await db.authSession.create({ data: { userId: user.id, deviceId, refreshHash: digest(refreshToken), expiresAt: new Date(Date.now() + 30 * 86400000) } });
+  const session = db.authSession.create({ data: { userId: user.id, deviceId, refreshHash: digest(refreshToken), expiresAt: new Date(Date.now() + 30 * 86400000) } });
+  let row;
+  if (recordLogin) {
+    const login = db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    [row] = typeof db.$transaction === 'function'
+      ? await db.$transaction([session, login])
+      : await Promise.all([session, login]);
+  } else {
+    row = await session;
+  }
   const accessToken = await new SignJWT({ sid: row.id }).setProtectedHeader({ alg: 'HS256', typ: 'JWT' }).setSubject(user.id).setIssuedAt().setIssuer(config.jwtIssuer).setAudience(config.jwtAudience).setExpirationTime('1h').sign(config.jwtSecret);
   // Approval comes from storage, never token claims or client input.
   return { accessToken, tokenType: 'Bearer', expiresIn: 3600, user: publicUser(user), ...(deviceId ? { refreshToken } : {}) };
@@ -89,7 +98,7 @@ export function installPhoneAuth(router, db, config, limiter, auth) {
       if (!owner || owner.disabledAt || (owner.phoneNumber && owner.phoneNumber !== phone)) return { error: 'AUTH_FAILED' };
       const user = await tx.user.update({ where: { id: owner.id }, data: { phoneNumber: phone, address: text(b.address, 500) } });
       const binding = await tx.deviceBinding.upsert({ where: { userId_keyVersion_identifierHmac: { userId: user.id, keyVersion: device.keyVersion, identifierHmac: device.identifierHmac } }, create: { userId: user.id, ...device }, update: { revokedAt: null, lastSeenAt: new Date() } });
-      return createSession(tx, user, config, binding.id);
+      return createSession(tx, user, config, binding.id, false);
     });
     return result.error ? sendError(res, result.error) : res.json(result);
   });
@@ -117,7 +126,7 @@ export function installPhoneAuth(router, db, config, limiter, auth) {
       const locked = await tx.deviceBinding.updateMany({ where: { id: binding.id, revokedAt: null }, data: { lastSeenAt: new Date() } });
       if (!locked.count) return null;
       const claimed = await tx.authSession.updateMany({ where: { id: s.id, revokedAt: null }, data: { revokedAt: new Date() } });
-      return claimed.count ? createSession(tx, s.user, config, s.deviceId) : null;
+      return claimed.count ? createSession(tx, s.user, config, s.deviceId, false) : null;
     });
     return result ? res.json(result) : sendError(res, 'AUTH_FAILED');
   });

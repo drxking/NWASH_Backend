@@ -47,6 +47,7 @@ model User {
   email        String?   @unique @db.VarChar(254)
   passwordHash String?   @map("password_hash")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(3)
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   disabledAt   DateTime? @map("disabled_at") @db.Timestamptz(3)
   phoneNumber String? @unique @map("phone_number") @db.VarChar(16)

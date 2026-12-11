@@ -1,3 +1,26 @@
+let preferredTheme = 'dark';
+try {
+  preferredTheme = localStorage.getItem('nwash-theme') || 'dark';
+} catch {
+  // Storage can be unavailable in private browsing.
+}
+function setTheme(theme) {
+  const selected = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = selected;
+  const toggle = document.querySelector('#theme-toggle');
+  toggle.setAttribute('aria-label', `Switch to ${selected === 'dark' ? 'light' : 'dark'} theme`);
+  toggle.setAttribute('title', `Switch to ${selected === 'dark' ? 'light' : 'dark'} theme`);
+  document.querySelector('meta[name="theme-color"]').content = selected === 'dark' ? '#151719' : '#f5f6f4';
+  try {
+    localStorage.setItem('nwash-theme', selected);
+  } catch {
+    // The current page can still use the selected theme.
+  }
+}
+setTheme(preferredTheme);
+document.querySelector('#theme-toggle').addEventListener('click', () => {
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const escape = (value) =>
@@ -52,6 +75,7 @@ let usersVersion = 0;
 let usersCursor = null;
 let usersNext = null;
 let usersHistory = [];
+let usersStatus = 'pending';
 let reviewUser;
 let toastTimer;
 let searchTimer;
@@ -79,7 +103,7 @@ function showLogin() {
   $('#login').hidden = false;
   $('#workspace').hidden = true;
   $('#boot').hidden = true;
-  document.title = 'Sign in · NWASH';
+  document.title = 'Sign in · WASH';
 }
 async function api(path, options = {}) {
   const response = await fetch(`/admin/api${path}`, {
@@ -115,20 +139,21 @@ function syncControls() {
   $('#search').value = state.q;
   $('#period').value = state.period;
   $('#location').value = state.location;
-  $$('[data-tab]').forEach((button) => {
+  const tabs = $$('.tabs [data-tab]');
+  $('.tabs').style.setProperty(
+    '--tab-offset',
+    `${Math.max(0, tabs.findIndex((button) => button.dataset.tab === state.media)) * 100}%`,
+  );
+  tabs.forEach((button) => {
     const active = button.dataset.tab === state.media;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
-  $$('[data-nav]').forEach((button) =>
-    button.classList.toggle(
-      'active',
-      button.dataset.nav ===
-        (state.location === 'captured' && state.media === 'all'
-          ? 'located'
-          : state.media),
-    ),
-  );
+  const recordsNav = $('[data-nav="all"]');
+  const recordsVisible = !$('#records-view').hidden;
+  recordsNav.classList.toggle('active', recordsVisible);
+  if (recordsVisible) recordsNav.setAttribute('aria-current', 'page');
+  else recordsNav.removeAttribute('aria-current');
   $('#clear-filters').hidden = !isFiltered();
   const params = new URLSearchParams();
   for (const key of ['q', 'media', 'location', 'period'])
@@ -156,7 +181,8 @@ function selectView(view) {
   $('#records-view').hidden = false;
   $('#users-view').hidden = true;
   $('#users-nav').classList.remove('active');
-  document.title = 'Records · NWASH';
+  $('#users-nav').removeAttribute('aria-current');
+  document.title = 'Records · WASH';
   $('#view-name').textContent = 'Records';
   Object.assign(state, {
     page: 1,
@@ -294,7 +320,6 @@ async function loadOverview() {
     if ($('#workspace').hidden) return;
     for (const key of ['records', 'photos', 'audio', 'located'])
       $(`#stat-${key}`).textContent = number(data[key]);
-    $('#nav-count').textContent = number(data.records);
     $('#stat-today').textContent =
       `${number(data.todayRecords)} uploaded today (UTC)`;
     $('#stat-contributors').textContent =
@@ -415,12 +440,14 @@ async function enterWorkspace(user) {
   $('#records-view').hidden = false;
   $('#users-view').hidden = true;
   $('#users-nav').classList.remove('active');
+  $('#users-nav').removeAttribute('aria-current');
+  $('#view-name').textContent = 'Records';
   $('#login').hidden = true;
   $('#boot').hidden = true;
   $('#workspace').hidden = false;
   $('#account-name').textContent = user.fullName;
   $('#account-avatar').textContent = initials(user.fullName);
-  document.title = 'Records · NWASH';
+  document.title = 'Records · WASH';
   const params = new URLSearchParams(location.search);
   state.q = (params.get('q') || '').slice(0, 200);
   state.media = ['photo', 'audio', 'text'].includes(params.get('media'))
@@ -584,7 +611,7 @@ document.addEventListener('keydown', (event) => {
     !document.querySelector('dialog[open]')
   ) {
     event.preventDefault();
-    if (!$('#users-view').hidden) $('#users-status').focus();
+    if (!$('#users-view').hidden) $('.user-metric.active').focus();
     else $('#search').focus();
   }
   if (event.key === 'Escape') closeMenu();
@@ -608,24 +635,48 @@ async function loadUsers() {
   const version = ++usersVersion;
   $('#users-message').textContent = 'Loading users…';
   $('#users-list').replaceChildren();
+  $('.user-list-header').hidden = true;
   $('#users-next').disabled = true;
   $('#users-previous').disabled = true;
   const params = new URLSearchParams({ limit: '20' });
-  if ($('#users-status').value) params.set('approvalStatus', $('#users-status').value);
+  if (usersStatus) params.set('approvalStatus', usersStatus);
   if (usersCursor) params.set('cursor', usersCursor);
   try {
     const data = await api('/users?' + params, { signal: usersController.signal });
     if (version !== usersVersion) return;
     usersNext = data.nextCursor;
+    for (const key of ['total', 'pending', 'approved', 'rejected']) {
+      $(`#users-${key}`).textContent = number(data.summary[key]);
+      const metric = $(`[data-user-status="${key === 'total' ? '' : key}"]`);
+      metric.querySelector('.user-meter > span').style.width =
+        `${data.summary.total ? data.summary[key] / data.summary.total * 100 : 0}%`;
+    }
+    $('#users-result-count').textContent = number(data.summary[usersStatus || 'total']);
     $('#users-message').textContent = data.users.length ? '' : 'No users with this approval status.';
+    $('.user-list-header').hidden = !data.users.length;
     $('#users-page-label').textContent = 'Page ' + (usersHistory.length + 1);
     $('#users-next').disabled = !usersNext;
     $('#users-previous').disabled = !usersHistory.length;
     for (const user of data.users) {
       const card = document.createElement('article');
       card.className = 'user-row';
-      card.innerHTML = '<div class="user-identity"><strong>' + escape(user.fullName) + '</strong><span>' + escape(user.phoneNumber || user.email || 'No contact details') + '</span><span>' + escape(user.address || 'No address provided') + '</span><small>Joined ' + escape(date(user.createdAt)) + '</small></div>' +
-        '<div class="user-approval"><span class="approval-badge status-' + user.approvalStatus + '">' + escape(user.approvalStatus) + '</span>' + (user.disabledAt ? '<strong class="disabled-label">Account disabled</strong>' : '') + '<small>' + (user.approvalUpdatedAt ? 'Reviewed ' + escape(date(user.approvalUpdatedAt)) : 'No approval review recorded') + '</small><p>' + escape(user.approvalReason || '') + '</p></div>';
+      card.innerHTML = `
+        <div class="user-identity">
+          <span class="user-avatar" aria-hidden="true">${escape(initials(user.fullName))}</span>
+          <div class="user-person"><strong>${escape(user.fullName)}</strong>
+            <span>${escape(user.phoneNumber || user.email || 'No contact details')}</span>
+            <small>${escape(user.address || 'No address provided')}</small>
+          </div>
+        </div>
+        <div class="user-activity">
+          <div><span>Joined</span><strong>${escape(date(user.createdAt))}</strong></div>
+          <div><span>Last login</span><strong>${user.lastLoginAt ? escape(date(user.lastLoginAt)) : 'Not recorded'}</strong>${user.lastLoginAt ? `<small>${escape(time(user.lastLoginAt))}</small>` : ''}</div>
+          <div class="user-issue-total"><span>Total issues</span><strong>${number(user.totalIssues)}</strong></div>
+        </div>
+        <div class="user-approval"><span class="approval-badge status-${escape(user.approvalStatus)}">${escape(user.approvalStatus)}</span>${user.disabledAt ? '<strong class="disabled-label">Account disabled</strong>' : ''}
+          <small>${user.approvalUpdatedAt ? `Reviewed ${escape(date(user.approvalUpdatedAt))}` : 'Not reviewed yet'}</small>
+          ${user.approvalReason ? `<p>${escape(user.approvalReason)}</p>` : ''}
+        </div>`;
       const button = document.createElement('button');
       button.className = 'secondary';
       button.textContent = 'Review user';
@@ -649,14 +700,27 @@ async function loadUsers() {
 $('#users-nav').addEventListener('click', () => {
   $('#records-view').hidden = true;
   $('#users-view').hidden = false;
-  $$('[data-nav]').forEach(button => button.classList.remove('active'));
+  $('[data-nav="all"]').classList.remove('active');
+  $('[data-nav="all"]').removeAttribute('aria-current');
   $('#users-nav').classList.add('active');
-  document.title = 'Users · NWASH';
+  $('#users-nav').setAttribute('aria-current', 'page');
+  document.title = 'Users · WASH';
   $('#view-name').textContent = 'Users';
   closeMenu();
   loadUsers();
 });
-$('#users-status').addEventListener('change', () => { usersCursor = null; usersHistory = []; loadUsers(); });
+$$('[data-user-status]').forEach((button) => button.addEventListener('click', () => {
+  if (usersStatus === button.dataset.userStatus) return;
+  usersStatus = button.dataset.userStatus;
+  usersCursor = null;
+  usersHistory = [];
+  $$('[data-user-status]').forEach((metric) => {
+    const active = metric.dataset.userStatus === usersStatus;
+    metric.classList.toggle('active', active);
+    metric.setAttribute('aria-pressed', String(active));
+  });
+  loadUsers();
+}));
 $('#users-refresh').addEventListener('click', loadUsers);
 $('#users-next').addEventListener('click', () => { if (usersNext) { usersHistory.push(usersCursor); usersCursor = usersNext; loadUsers(); } });
 $('#users-previous').addEventListener('click', () => { if (usersHistory.length) { usersCursor = usersHistory.pop(); loadUsers(); } });

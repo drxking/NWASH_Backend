@@ -58,6 +58,8 @@ test('approval sessions, admin review, uploads, retries and commit races', async
     const enrolled = await signup.json(); user = enrolled.user; accessToken = enrolled.accessToken;
     assert.equal(user.approvalStatus, 'pending');
     assert.ok(enrolled.refreshToken);
+    const firstLoginAt = (await db.user.findUnique({ where: { id: user.id }, select: { lastLoginAt: true } })).lastLoginAt;
+    assert.ok(firstLoginAt);
     const binding = await db.deviceBinding.findFirst({ where: { userId: user.id } });
     // Before multipart parsing: even malformed requests get approval denial, with no writes.
     const denied = await fetch(base + '/api/v1/issues', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` }, body: 'invalid multipart' });
@@ -82,6 +84,11 @@ test('approval sessions, admin review, uploads, retries and commit races', async
     const listed = await listing.json();
     assert.equal(listed.users.length, 1);
     assert.equal(listed.users[0].approvalStatus, 'pending');
+    assert.ok(listed.summary.total >= 2);
+    assert.ok(listed.summary.pending >= 1);
+    const contributor = (await (await request('/admin/api/users?approvalStatus=pending&limit=100', 'GET', undefined, { Cookie: cookie })).json()).users.find(item => item.id === user.id);
+    assert.equal(contributor.totalIssues, 0);
+    assert.ok(contributor.lastLoginAt);
     assert.ok(!JSON.stringify(listed).match(/refreshHash|passwordHash|identifierHmac|devices/));
     assert.equal((await request('/admin/api/users?cursor=garbage', 'GET', undefined, { Cookie: cookie })).status, 400);
     assert.equal((await request('/admin/api/users?approvalStatus=bad', 'GET', undefined, { Cookie: cookie })).status, 400);
@@ -98,12 +105,17 @@ test('approval sessions, admin review, uploads, retries and commit races', async
     assert.equal(audit.reason, 'Reviewed profile'); assert.equal(audit.requestId, approved.headers.get('x-request-id'));
     const phoneLogin = { phoneNumber: profile.phoneNumber, device: profile.device };
     assert.equal((await (await request('/api/v1/auth/login', 'POST', phoneLogin)).json()).user.approvalStatus, 'approved');
+    const loginAtBeforeRefresh = (await db.user.findUnique({ where: { id: user.id }, select: { lastLoginAt: true } })).lastLoginAt;
+    assert.ok(loginAtBeforeRefresh >= firstLoginAt);
     const refreshed = await (await request('/api/v1/auth/refresh', 'POST', { refreshToken: enrolled.refreshToken })).json();
     assert.equal(refreshed.user.approvalStatus, 'approved');
+    assert.equal((await db.user.findUnique({ where: { id: user.id }, select: { lastLoginAt: true } })).lastLoginAt.getTime(), loginAtBeforeRefresh.getTime());
     accessToken = refreshed.accessToken;
     const record = meta();
     const first = await upload(record); assert.equal(first.status, 201);
     const issue = (await first.json()).issue;
+    const activity = (await (await request('/admin/api/users?approvalStatus=approved&limit=100', 'GET', undefined, { Cookie: cookie })).json()).users.find(item => item.id === user.id);
+    assert.equal(activity.totalIssues, 1);
     const retry = await upload(record); assert.equal(retry.status, 200); assert.equal((await retry.json()).issue.id, issue.id);
     await review('rejected', 'Needs verification');
     const blocked = await upload(record); assert.equal(blocked.status, 403); assert.equal((await blocked.json()).approvalStatus, 'rejected');

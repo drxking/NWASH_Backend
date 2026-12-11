@@ -2,8 +2,9 @@ import { sendError } from './http.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const select = { id: true, fullName: true, email: true, phoneNumber: true, address: true,
-  createdAt: true, disabledAt: true, approvalStatus: true, approvalUpdatedAt: true,
+  createdAt: true, lastLoginAt: true, disabledAt: true, approvalStatus: true, approvalUpdatedAt: true,
   approvalUpdatedBy: true, approvalReason: true };
+const listSelect = { ...select, _count: { select: { issues: true } } };
 
 // Mounted behind the existing admin audience, session and superadmin allowlist checks.
 export function installAdminUserRoutes(router, prisma, limiter) {
@@ -25,14 +26,20 @@ export function installAdminUserRoutes(router, prisma, limiter) {
     } catch { return sendError(res, 'VALIDATION_ERROR'); }
     if ((status !== undefined && !['pending', 'approved', 'rejected'].includes(status)) ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return sendError(res, 'VALIDATION_ERROR');
-    const rows = await prisma.user.findMany({
+    const [rows, statusCounts] = await Promise.all([prisma.user.findMany({
       where: { ...(status ? { approvalStatus: status } : {}), ...(cursor ? { OR: [
         { createdAt: { lt: new Date(cursor.date) } }, { createdAt: new Date(cursor.date), id: { lt: cursor.id } },
-      ] } : {}) }, select, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
-    });
-    const users = rows.slice(0, limit);
-    const last = users.at(-1);
-    res.json({ users, nextCursor: rows.length > limit ? Buffer.from(JSON.stringify({ id: last.id, date: last.createdAt.toISOString() })).toString('base64url') : null });
+      ] } : {}) }, select: listSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit + 1,
+    }), prisma.user.groupBy({ by: ['approvalStatus'], _count: { _all: true } })]);
+    const page = rows.slice(0, limit);
+    const users = page.map(({ _count, ...user }) => ({ ...user, totalIssues: _count.issues }));
+    const summary = { total: 0, pending: 0, approved: 0, rejected: 0 };
+    for (const group of statusCounts) {
+      summary[group.approvalStatus] = group._count._all;
+      summary.total += group._count._all;
+    }
+    const last = page.at(-1);
+    res.json({ users, summary, nextCursor: rows.length > limit ? Buffer.from(JSON.stringify({ id: last.id, date: last.createdAt.toISOString() })).toString('base64url') : null });
   });
   router.patch('/api/users/:userId/approval', async (req, res) => {
     if (!uuid.test(req.params.userId)) return sendError(res, 'NOT_FOUND');
